@@ -8,6 +8,7 @@ export interface Transaction {
   type: TransactionType;
   category: string;
   date: string; // AAAA-MM-DD
+  is_fixed: boolean;
 }
 
 export interface Purchase {
@@ -16,6 +17,7 @@ export interface Purchase {
   type: TransactionType;
   category: string;
   purchase_date: string;
+  is_fixed: boolean;
 }
 
 export interface CategoryReport {
@@ -34,15 +36,30 @@ export interface MonthTotal {
   expenses_cents: number;
 }
 
+export interface Comparison {
+  current_cents: number;
+  previous_cents: number;
+  change_percent: number | null;
+  until_day: number | null;
+}
+
+export interface Projection {
+  variable_until_today_cents: number;
+  committed_cents: number;
+  day: number;
+  projected_cents: number;
+}
+
 export interface MonthlyReport {
   income_cents: number;
   expenses_cents: number;
+  fixed_expenses_cents: number;
+  variable_expenses_cents: number;
   balance_cents: number;
   savings_rate_percent: number | null;
-  previous_expenses_cents: number;
-  change_percent: number | null;
-  average_cents: number | null;
-  projection: { spent_until_today_cents: number; day: number; projected_cents: number } | null;
+  comparison: Comparison | null; // null: o mês ainda não começou
+  average_cents: number | null; // só meses fechados
+  projection: Projection | null; // só no mês atual
   history: MonthTotal[];
   categories: CategoryReport[];
 }

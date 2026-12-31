@@ -26,6 +26,8 @@
       .card { @apply bg-white rounded-2xl border border-zinc-200 p-6 min-w-0; }
       .field { @apply w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-sm placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-950; }
       .field-label { @apply block text-xs font-medium text-zinc-700 mb-1.5; }
+      .segments { @apply grid grid-cols-2 p-1 bg-zinc-100 rounded-xl border border-zinc-200 text-center text-xs font-medium; }
+      .segment { @apply block py-2 rounded-lg text-zinc-500 ring-zinc-950; }
       .btn { @apply px-3.5 py-2 text-xs font-medium rounded-lg border border-zinc-300 bg-white hover:bg-zinc-100 transition; }
     }
   </style>
@@ -79,15 +81,15 @@
       <section class="card lg:col-span-5">
         <h2 class="text-base font-semibold tracking-tight">Nova transação</h2>
         <form id="transaction-form" class="mt-5 space-y-4">
-          <fieldset class="grid grid-cols-2 p-1 bg-zinc-100 rounded-xl border border-zinc-200 text-center text-xs font-medium">
+          <fieldset class="segments">
             <legend class="sr-only">Tipo</legend>
             <label class="cursor-pointer">
               <input type="radio" name="type" value="EXPENSE" checked class="peer sr-only" />
-              <span class="block py-2 rounded-lg text-zinc-500 peer-checked:bg-white peer-checked:text-zinc-950 peer-checked:shadow-sm peer-focus-visible:ring-2 ring-zinc-950">Despesa</span>
+              <span class="segment peer-checked:bg-white peer-checked:text-zinc-950 peer-checked:shadow-sm peer-focus-visible:ring-2">Despesa</span>
             </label>
             <label class="cursor-pointer">
               <input type="radio" name="type" value="INCOME" class="peer sr-only" />
-              <span class="block py-2 rounded-lg text-zinc-500 peer-checked:bg-white peer-checked:text-zinc-950 peer-checked:shadow-sm peer-focus-visible:ring-2 ring-zinc-950">Receita</span>
+              <span class="segment peer-checked:bg-white peer-checked:text-zinc-950 peer-checked:shadow-sm peer-focus-visible:ring-2">Receita</span>
             </label>
           </fieldset>
           <div>
@@ -113,6 +115,20 @@
               <input id="input-installments" type="number" min="1" max="48" value="1" required class="field" />
             </div>
           </div>
+          <fieldset id="fixed-field">
+            <legend class="field-label">Tipo de despesa</legend>
+            <div id="fixed-options" class="segments">
+              <label class="cursor-pointer">
+                <input type="radio" name="fixed" value="no" checked class="peer sr-only" />
+                <span class="segment peer-checked:bg-white peer-checked:text-zinc-950 peer-checked:shadow-sm peer-focus-visible:ring-2">Variável</span>
+              </label>
+              <label class="cursor-pointer">
+                <input id="input-fixed" type="radio" name="fixed" value="yes" class="peer sr-only" />
+                <span class="segment peer-checked:bg-white peer-checked:text-zinc-950 peer-checked:shadow-sm peer-focus-visible:ring-2">Fixa</span>
+              </label>
+            </div>
+            <p id="fixed-note" class="hidden text-xs text-zinc-500">Compra parcelada conta como fixa: o valor da parcela já é certo.</p>
+          </fieldset>
           <div>
             <label for="input-date" class="field-label">Data (1ª parcela)</label>
             <input id="input-date" type="date" required class="field" />

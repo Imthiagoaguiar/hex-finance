@@ -5,8 +5,6 @@ Percentuais são floats na escala 0-100 (25% -> 25.0).
 None significa "não há base para calcular".
 """
 
-import decimal
-import statistics as stats
 from calendar import monthrange
 from collections import defaultdict
 from dataclasses import dataclass
@@ -30,31 +28,21 @@ class Transaction:
     type: TransactionType
     category: str  # Ex: "Salário", "Freela", "Alimentação"
     date: date
+    is_fixed: bool = False  # Despesa fixa (aluguel) ou variável (mercado)
 
     def __post_init__(self) -> None:
         if not isinstance(self.amount_cents, int):
             raise TypeError("amount_cents deve ser um inteiro (centavos)")
         if self.amount_cents <= 0:
             raise ValueError("amount_cents deve ser maior que zero")
+        if self.is_fixed and self.type is not TransactionType.EXPENSE:
+            raise ValueError("só despesas podem ser fixas")
 
 
 class BudgetStatus(Enum):
     OK = "OK"
     ALERTA = "ALERTA"
     ESTOURADO = "ESTOURADO"
-
-
-# --- Soma e média genéricas ---
-
-
-def total_budget(values):
-    list_values = [decimal.Decimal(value) for value in values]
-    return sum(list_values)
-
-
-def average_budget(values):
-    list_values = [decimal.Decimal(value) for value in values]
-    return stats.mean(list_values)
 
 
 # --- 1. Resumo mensal ---
@@ -74,6 +62,14 @@ def total_expenses(transactions: Iterable[Transaction]) -> int:
     return sum(t.amount_cents for t in transactions if t.type is TransactionType.EXPENSE)
 
 
+def fixed_expenses(transactions: Iterable[Transaction]) -> int:
+    return total_expenses(t for t in transactions if t.is_fixed)
+
+
+def variable_expenses(transactions: Iterable[Transaction]) -> int:
+    return total_expenses(t for t in transactions if not t.is_fixed)
+
+
 def net_balance(income_cents: int, expenses_cents: int) -> int:
     return income_cents - expenses_cents
 
@@ -88,11 +84,19 @@ def savings_rate(income_cents: int, expenses_cents: int) -> Optional[float]:
 # --- 2. Categorias e limites ---
 
 
+def category_key(category: str) -> str:
+    """Chave de comparação: "Mercado", "mercado" e " MERCADO " são a mesma categoria."""
+    return category.strip().casefold()
+
+
 def expenses_by_category(transactions: Iterable[Transaction]) -> Dict[str, int]:
+    """Soma por categoria, com o nome escrito como no primeiro lançamento."""
+    names: Dict[str, str] = {}
     totals: Dict[str, int] = defaultdict(int)
     for t in transactions:
         if t.type is TransactionType.EXPENSE:
-            totals[t.category] += t.amount_cents
+            name = names.setdefault(category_key(t.category), t.category.strip())
+            totals[name] += t.amount_cents
     return dict(totals)
 
 
@@ -187,10 +191,29 @@ def average_spending(monthly_totals_cents: Sequence[int], months: int) -> Option
     return _divide_half_up(sum(recent), len(recent))
 
 
-def month_end_projection(spent_cents: int, today: date) -> int:
-    """Gasto estimado no fim do mês, mantido o ritmo atual."""
+def comparison_cutoff(today: date) -> date:
+    """Até que dia do mês anterior comparar, para os dois períodos serem equivalentes.
+
+    No último dia do mês, compara com o mês anterior inteiro.
+    """
+    previous = add_months(today, -1)
+    if today.day == monthrange(today.year, today.month)[1]:
+        return previous.replace(day=monthrange(previous.year, previous.month)[1])
+    return previous
+
+
+def month_end_projection(
+    variable_spent_cents: int, committed_cents: int, today: date
+) -> int:
+    """Gasto estimado no fim do mês.
+
+    Só o gasto variável até hoje segue o ritmo diário. O que já é certo (despesas
+    fixas e lançamentos futuros) entra uma única vez.
+    """
     days_in_month = monthrange(today.year, today.month)[1]
-    return _divide_half_up(spent_cents * days_in_month, today.day)
+    return committed_cents + _divide_half_up(
+        variable_spent_cents * days_in_month, today.day
+    )
 
 
 def _divide_half_up(numerator: int, denominator: int) -> int:

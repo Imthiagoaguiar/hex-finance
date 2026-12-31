@@ -28,7 +28,11 @@ function tile(label: string, value: string, note: string, dark = false): string 
 export function summaryView(r: MonthlyReport): string {
   return [
     tile('Receitas', formatBRL(r.income_cents), `${r.income_cents}¢`),
-    tile('Despesas', formatBRL(r.expenses_cents), `${r.expenses_cents}¢`),
+    tile(
+      'Despesas',
+      formatBRL(r.expenses_cents),
+      `${r.fixed_expenses_cents} fixas + ${r.variable_expenses_cents} variáveis`,
+    ),
     tile('Saldo líquido', formatBRL(r.balance_cents), `${r.income_cents} − ${r.expenses_cents}`, true),
     r.savings_rate_percent === null
       ? tile('Taxa de poupança', '—', 'Sem receitas no mês')
@@ -40,25 +44,32 @@ export function summaryView(r: MonthlyReport): string {
   ].join('');
 }
 
+function changeTile(comparison: MonthlyReport['comparison']): string {
+  const label = 'Variação das despesas';
+  if (comparison === null) return tile(label, '—', 'O mês ainda não começou');
+
+  const { current_cents: current, previous_cents: previous, change_percent: change, until_day: day } = comparison;
+  const period = day === null ? 'mês inteiro × mês inteiro' : `até o dia ${day} × mesmo período do mês anterior`;
+  if (change === null) return tile(label, '—', `Sem base anterior (${period})`);
+  return tile(
+    label,
+    `${change > 0 ? '+' : ''}${formatPercent(change)}`,
+    `(${current} − ${previous}) ÷ ${previous} × 100<br>${period}`,
+  );
+}
+
+function projectionTile(p: MonthlyReport['projection'], daysInMonth: number): string {
+  const label = 'Projeção de fechamento';
+  if (p === null) return tile(label, '—', 'Só existe para o mês atual');
+  return tile(
+    label,
+    formatBRL(p.projected_cents),
+    `${p.committed_cents} + ${p.variable_until_today_cents} ÷ dia ${p.day} × ${daysInMonth} dias<br>fixas e agendadas + ritmo das variáveis`,
+  );
+}
+
 export function comparisonView(r: MonthlyReport, daysInMonth: number): string {
-  const change = r.change_percent;
-  const p = r.projection;
-  return [
-    change === null
-      ? tile('Variação das despesas', '—', 'Sem base anterior')
-      : tile(
-          'Variação das despesas',
-          `${change > 0 ? '+' : ''}${formatPercent(change)}`,
-          `(${r.expenses_cents} − ${r.previous_expenses_cents}) ÷ ${r.previous_expenses_cents} × 100`,
-        ),
-    p === null
-      ? tile('Projeção de fechamento', '—', 'Só existe para o mês atual')
-      : tile(
-          'Projeção de fechamento',
-          formatBRL(p.projected_cents),
-          `${p.spent_until_today_cents} ÷ dia ${p.day} × ${daysInMonth} dias`,
-        ),
-  ].join('');
+  return changeTile(r.comparison) + projectionTile(r.projection, daysInMonth);
 }
 
 export function historyView(history: MonthTotal[], average: number | null): string {
@@ -98,7 +109,11 @@ export function historyView(history: MonthTotal[], average: number | null): stri
     .join('');
 
   return `
-    ${average === null ? '' : `<p class="text-xs text-zinc-600 mb-6"><span class="inline-block w-5 align-middle mr-1.5" style="border-top: 1.5px dashed #52525b"></span>Média: ${formatBRL(average)}</p>`}
+    <p class="text-xs text-zinc-600 mb-6">${
+      average === null
+        ? 'Média: ainda não há meses fechados'
+        : `<span class="inline-block w-5 align-middle mr-1.5" style="border-top: 1.5px dashed #52525b"></span>Média dos meses fechados: ${formatBRL(average)}`
+    }</p>
     <div class="relative h-36 flex border-b border-zinc-300">${bars}${line}</div>
     <div class="flex mt-2">${labels}</div>
     <p class="text-[11px] text-zinc-500 mt-2">Valores em R$, arredondados. Passe o mouse para ver os centavos.</p>`;
@@ -162,7 +177,7 @@ export function entriesView(entries: Entry[]): string {
           <div class="min-w-0 flex-1">
             <p class="text-sm font-medium truncate">${escapeHtml(e.category)}
               ${e.installment ? `<span class="text-[11px] font-mono text-zinc-500 ml-1">${e.installment}</span>` : ''}</p>
-            <p class="text-xs text-zinc-500">${e.date.split('-').reverse().join('/')}</p>
+            <p class="text-xs text-zinc-500">${e.date.split('-').reverse().join('/')}${income ? '' : e.is_fixed ? ' · Fixa' : ' · Variável'}</p>
           </div>
           <div class="text-right shrink-0">
             <p class="text-sm font-semibold tabular-nums">${income ? '+' : '−'} ${formatBRL(e.amount_cents)}</p>

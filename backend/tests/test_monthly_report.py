@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from application.installments import plan_installments
 from application.monthly_report import MonthTotal, build_monthly_report
 from domain.services.math import BudgetStatus, Transaction, TransactionType
@@ -33,8 +35,8 @@ def test_report_combines_the_domain_calculations():
     )
     assert result.balance_cents == 70_000
     assert result.savings_rate_percent == 70.0
-    assert result.change_percent == 50.0
-    assert result.average_cents == 25_000
+    assert result.comparison.change_percent == 50.0
+    assert result.average_cents == 20_000
 
 
 def test_history_starts_at_the_first_transaction():
@@ -50,17 +52,77 @@ def test_empty_report():
     result = report([])
     assert result.history == [MonthTotal(2026, 4, 0)]
     assert result.savings_rate_percent is None
-    assert result.change_percent is None
+    assert result.comparison.change_percent is None
+    assert result.average_cents is None
     assert result.categories == []
 
 
-def test_projection_ignores_future_expenses_and_other_months():
+def expense(cents, day, category="Mercado", fixed=False):
+    return Transaction(cents, EXPENSE, category, day, fixed)
+
+
+def test_projection_extrapolates_only_variable_expenses_until_today():
     transactions = [
-        Transaction(10_000, EXPENSE, "Mercado", date(2026, 4, 10)),
-        Transaction(99_999, EXPENSE, "Mercado", date(2026, 4, 11)),
+        expense(210_000, date(2026, 4, 1), "Aluguel", fixed=True),
+        expense(8_000, date(2026, 4, 25), "Internet", fixed=True),
+        expense(10_000, date(2026, 4, 10)),
+        expense(5_000, date(2026, 4, 11)),
     ]
-    assert report(transactions).projection.projected_cents == 30_000
+    projection = report(transactions).projection
+    assert projection.committed_cents == 223_000
+    assert projection.projected_cents == 223_000 + 30_000
     assert report(transactions, month=3).projection is None
+
+
+def test_installments_are_fixed_expenses():
+    purchase = plan_installments(30_000, 3, EXPENSE, "Lazer", date(2026, 4, 10))
+    assert all(t.is_fixed for t in purchase)
+    assert report(purchase).projection.projected_cents == 10_000
+    single = plan_installments(30_000, 1, EXPENSE, "Lazer", date(2026, 4, 10))
+    assert not single[0].is_fixed
+    assert not plan_installments(30_000, 3, INCOME, "Freela", date(2026, 4, 10))[0].is_fixed
+
+
+def test_current_month_is_compared_with_the_same_period():
+    daily = [expense(10_000, date(2026, 3, d)) for d in range(1, 32)]
+    daily += [expense(10_000, date(2026, 4, d)) for d in range(1, 21)]
+    comparison = report(daily).comparison
+    assert (comparison.current_cents, comparison.previous_cents) == (100_000, 100_000)
+    assert (comparison.change_percent, comparison.until_day) == (0.0, 10)
+
+
+def test_past_months_are_compared_in_full_and_future_months_are_not():
+    transactions = [
+        expense(10_000, date(2026, 2, 28)),
+        expense(15_000, date(2026, 3, 31)),
+        expense(100, date(2026, 5, 1)),
+    ]
+    comparison = report(transactions, month=3).comparison
+    assert (comparison.change_percent, comparison.until_day) == (50.0, None)
+    assert report(transactions, month=5).comparison is None
+
+
+def test_average_uses_only_closed_months():
+    transactions = [
+        expense(20_000, date(2026, 2, 1)),
+        expense(40_000, date(2026, 3, 1)),
+        expense(100, date(2026, 4, 1)),
+    ]
+    assert report(transactions).average_cents == 30_000
+    assert report(transactions, month=6).average_cents == 30_000
+    assert report(transactions[2:]).average_cents is None
+
+
+def test_limit_applies_to_any_spelling_of_the_category():
+    transactions = [
+        expense(50_000, date(2026, 4, 1), "mercado"),
+        expense(50_000, date(2026, 4, 2), "Mercado"),
+    ]
+    (category,) = report(transactions, limits={"Mercado": 60_000}).categories
+    assert (category.category, category.spent_cents) == ("Mercado", 100_000)
+    assert category.status is BudgetStatus.ESTOURADO
+    with pytest.raises(ValueError):
+        report(transactions, limits={"Mercado": 1, "mercado": 2})
 
 
 def test_categories_include_limits_without_spending():

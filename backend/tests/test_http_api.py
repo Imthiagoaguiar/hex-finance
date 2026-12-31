@@ -31,6 +31,7 @@ PURCHASE = {
     "type": "EXPENSE",
     "category": "Lazer",
     "purchase_date": "2026-01-31",
+    "is_fixed": False,
 }
 
 
@@ -42,6 +43,7 @@ def test_installments_then_report(post):
         "type": "EXPENSE",
         "category": "Lazer",
         "date": "2026-01-31",
+        "is_fixed": True,
     }
 
     status, report = post(
@@ -63,6 +65,8 @@ def test_installments_then_report(post):
         {"type": "OUTRO"},
         {"category": " "},
         {"purchase_date": "31/01/2026"},
+        {"is_fixed": "sim"},
+        {"is_fixed": True, "type": "INCOME"},
     ],
 )
 def test_invalid_input_returns_400(post, change):

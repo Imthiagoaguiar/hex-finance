@@ -1,5 +1,4 @@
 from datetime import date
-from decimal import Decimal
 
 import pytest
 
@@ -29,15 +28,19 @@ def test_transaction_rejects_float_amount():
         expense(10.5)
 
 
-# --- Soma e média genéricas ---
-
-
-def test_total_and_average_budget():
-    assert calc.total_budget(["0.10", "0.20"]) == Decimal("0.30")
-    assert calc.average_budget(["10", "20"]) == Decimal("15")
+def test_only_expenses_can_be_fixed():
+    with pytest.raises(ValueError):
+        Transaction(100, TransactionType.INCOME, "Salário", date(2026, 1, 1), True)
 
 
 # --- 1. Resumo mensal ---
+
+
+def test_fixed_and_variable_expenses():
+    rent = Transaction(900, TransactionType.EXPENSE, "Aluguel", date(2026, 1, 1), True)
+    transactions = [income(5000), rent, expense(100)]
+    assert calc.fixed_expenses(transactions) == 900
+    assert calc.variable_expenses(transactions) == 100
 
 
 def test_filter_by_month_checks_year_and_month():
@@ -76,6 +79,11 @@ def test_savings_rate(earned, spent, expected):
 def test_expenses_by_category_ignores_income():
     transactions = [income(9999), expense(100), expense(50), expense(30, "Lazer")]
     assert calc.expenses_by_category(transactions) == {"Mercado": 150, "Lazer": 30}
+
+
+def test_expenses_by_category_ignores_case_and_outer_spaces():
+    transactions = [expense(100, "Mercado"), expense(50, "mercado"), expense(5, " MERCADO ")]
+    assert calc.expenses_by_category(transactions) == {"Mercado": 155}
 
 
 def test_category_weight():
@@ -198,13 +206,29 @@ def test_average_spending_rejects_invalid_months():
 
 
 @pytest.mark.parametrize(
-    "spent, today, expected",
+    "today, expected",
     [
-        (10_000, date(2026, 4, 10), 30_000),
-        (10_000, date(2026, 4, 30), 10_000),
-        (100, date(2026, 1, 3), 1_033),
-        (0, date(2026, 1, 1), 0),
+        (date(2026, 4, 10), date(2026, 3, 10)),
+        (date(2026, 3, 30), date(2026, 2, 28)),
+        (date(2026, 4, 30), date(2026, 3, 31)),
+        (date(2026, 2, 28), date(2026, 1, 31)),
+        (date(2028, 2, 28), date(2028, 1, 28)),
+        (date(2026, 1, 15), date(2025, 12, 15)),
     ],
 )
-def test_month_end_projection(spent, today, expected):
-    assert calc.month_end_projection(spent, today) == expected
+def test_comparison_cutoff(today, expected):
+    assert calc.comparison_cutoff(today) == expected
+
+
+@pytest.mark.parametrize(
+    "variable, committed, today, expected",
+    [
+        (10_000, 0, date(2026, 4, 10), 30_000),
+        (10_000, 210_000, date(2026, 4, 10), 240_000),
+        (0, 210_000, date(2026, 4, 1), 210_000),
+        (10_000, 5_000, date(2026, 4, 30), 15_000),
+        (100, 0, date(2026, 1, 3), 1_033),
+    ],
+)
+def test_month_end_projection(variable, committed, today, expected):
+    assert calc.month_end_projection(variable, committed, today) == expected

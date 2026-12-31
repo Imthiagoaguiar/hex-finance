@@ -25,6 +25,7 @@ def post_installments(body: Dict[str, Any]) -> Any:
         type=TransactionType(body["type"]),
         category=_text(body, "category"),
         purchase_date=_date(body, "purchase_date"),
+        is_fixed=_boolean(body, "is_fixed"),
     )
     return [asdict(t) for t in transactions]
 
@@ -36,6 +37,7 @@ def post_report(body: Dict[str, Any]) -> Any:
             type=TransactionType(item["type"]),
             category=_text(item, "category"),
             date=_date(item, "date"),
+            is_fixed=_boolean(item, "is_fixed"),
         )
         for item in body["transactions"]
     ]
@@ -60,6 +62,13 @@ def _integer(data: Dict[str, Any], key: str) -> int:
     value = data[key]
     if type(value) is not int:  # bool também é int em Python
         raise ValueError(f"{key} deve ser um número inteiro")
+    return value
+
+
+def _boolean(data: Dict[str, Any], key: str) -> bool:
+    value = data[key]
+    if not isinstance(value, bool):
+        raise ValueError(f"{key} deve ser verdadeiro ou falso")
     return value
 
 

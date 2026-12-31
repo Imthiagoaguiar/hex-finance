@@ -20,6 +20,7 @@ const categoryInput = byId<HTMLInputElement>('input-category');
 const amountInput = byId<HTMLInputElement>('input-amount');
 const countInput = byId<HTMLInputElement>('input-installments');
 const dateInput = byId<HTMLInputElement>('input-date');
+const fixedInput = byId<HTMLInputElement>('input-fixed');
 const monthInput = byId<HTMLInputElement>('input-month');
 
 // Estado só em memória: recarregar a página limpa tudo.
@@ -49,11 +50,12 @@ async function render(): Promise<void> {
   const current = ++lastRender;
   const [year = 0, month = 0] = selectedMonth.split('-').map(Number);
   const report = await fetchReport({
-    transactions: entries.map(({ amount_cents, type, category, date }) => ({
+    transactions: entries.map(({ amount_cents, type, category, date, is_fixed }) => ({
       amount_cents,
       type,
       category,
       date,
+      is_fixed,
     })),
     limits,
     year,
@@ -86,6 +88,17 @@ async function run(action: () => void | Promise<void>): Promise<void> {
   }
 }
 
+const selectedType = () =>
+  new FormData(form).get('type') === 'INCOME' ? 'INCOME' : 'EXPENSE';
+
+/** Receita não tem fixa/variável, e o Python trata toda despesa parcelada como fixa. */
+function updateFixedField(): void {
+  const installments = Number(countInput.value) > 1;
+  byId('fixed-field').classList.toggle('hidden', selectedType() === 'INCOME');
+  byId('fixed-options').classList.toggle('hidden', installments);
+  byId('fixed-note').classList.toggle('hidden', !installments);
+}
+
 function shiftMonth(offset: number): void {
   const [year = 0, month = 0] = selectedMonth.split('-').map(Number);
   selectedMonth = toIsoDate(new Date(year, month - 1 + offset, 1)).slice(0, 7);
@@ -94,7 +107,7 @@ function shiftMonth(offset: number): void {
 form.addEventListener('submit', (event) => {
   event.preventDefault();
   void run(async () => {
-    const type = new FormData(form).get('type') === 'INCOME' ? 'INCOME' : 'EXPENSE';
+    const type = selectedType();
     const purchaseDate = dateInput.value;
     const added = await toEntries({
       total_cents: parseBRLToCents(amountInput.value),
@@ -102,14 +115,18 @@ form.addEventListener('submit', (event) => {
       type,
       category: categoryInput.value,
       purchase_date: purchaseDate,
+      is_fixed: type === 'EXPENSE' && fixedInput.checked,
     });
     entries.push(...added);
     selectedMonth = purchaseDate.slice(0, 7);
     categoryInput.value = '';
     amountInput.value = '';
     countInput.value = '1';
+    updateFixedField();
   });
 });
+
+form.addEventListener('input', updateFixedField);
 
 byId('transaction-list').addEventListener('click', (event) => {
   const button = (event.target as Element).closest<HTMLElement>('[data-remove]');
@@ -149,13 +166,13 @@ byId('btn-demo').addEventListener('click', () => {
     const day = (monthsAgo: number) =>
       toIsoDate(new Date(now.getFullYear(), now.getMonth() - monthsAgo, 1));
     const demo: Purchase[] = [3, 2, 1, 0].flatMap((ago): Purchase[] => [
-      { total_cents: 650_000, count: 1, type: 'INCOME', category: 'Salário', purchase_date: day(ago) },
-      { total_cents: 210_000, count: 1, type: 'EXPENSE', category: 'Moradia', purchase_date: day(ago) },
-      { total_cents: 98_550 - ago * 9_000, count: 1, type: 'EXPENSE', category: 'Mercado', purchase_date: day(ago) },
+      { total_cents: 650_000, count: 1, type: 'INCOME', category: 'Salário', purchase_date: day(ago), is_fixed: false },
+      { total_cents: 210_000, count: 1, type: 'EXPENSE', category: 'Moradia', purchase_date: day(ago), is_fixed: true },
+      { total_cents: 98_550 - ago * 9_000, count: 1, type: 'EXPENSE', category: 'Mercado', purchase_date: day(ago), is_fixed: false },
     ]);
     demo.push(
-      { total_cents: 120_000, count: 12, type: 'EXPENSE', category: 'Eletrônicos', purchase_date: day(2) },
-      { total_cents: 10_000, count: 3, type: 'EXPENSE', category: 'Lazer', purchase_date: day(0) },
+      { total_cents: 120_000, count: 12, type: 'EXPENSE', category: 'Eletrônicos', purchase_date: day(2), is_fixed: true },
+      { total_cents: 10_000, count: 3, type: 'EXPENSE', category: 'Lazer', purchase_date: day(0), is_fixed: true },
     );
     entries = (await Promise.all(demo.map(toEntries))).flat();
     limits = { Moradia: 250_000, Mercado: 90_000, Lazer: 20_000 };
