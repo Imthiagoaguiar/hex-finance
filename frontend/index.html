@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HexLedger — Laboratório de Domínio Financeiro</title>
+  <link rel="icon" href="data:," />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style type="text/tailwindcss">
+    @layer components {
+      .card { @apply bg-white rounded-2xl border border-zinc-200 p-6 min-w-0; }
+      .field { @apply w-full rounded-xl border border-zinc-300 bg-white px-3.5 py-2.5 text-sm placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-950; }
+      .field-label { @apply block text-xs font-medium text-zinc-700 mb-1.5; }
+      .btn { @apply px-3.5 py-2 text-xs font-medium rounded-lg border border-zinc-300 bg-white hover:bg-zinc-100 transition; }
+    }
+  </style>
+</head>
+<body class="bg-zinc-50 text-zinc-950 font-sans antialiased min-h-screen">
+
+  <header class="bg-white border-b border-zinc-200 sticky top-0 z-20">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-lg font-semibold tracking-tight">HexLedger
+          <span class="text-[11px] font-medium px-2 py-0.5 ml-1 rounded-full bg-zinc-100 text-zinc-600 border border-zinc-200">Página de testes</span>
+        </h1>
+        <p class="text-xs text-zinc-500 mt-0.5">Todas as contas desta tela são feitas pelo Python, em centavos inteiros.</p>
+      </div>
+      <div class="flex gap-2">
+        <button id="btn-demo" type="button" class="btn">Dados demo</button>
+        <button id="btn-clear" type="button" class="btn">Limpar tudo</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+
+    <div id="feedback-box" role="alert" class="hidden rounded-xl bg-zinc-950 text-white px-4 py-3 text-sm">
+      <div class="flex items-center justify-between gap-4">
+        <span id="feedback-message"></span>
+        <button id="feedback-close" type="button" class="text-zinc-400 hover:text-white text-xs">Fechar</button>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 id="month-title" class="text-xl font-semibold tracking-tight first-letter:uppercase"></h2>
+      <div class="flex items-center gap-2">
+        <button id="btn-previous" type="button" class="btn" aria-label="Mês anterior">←</button>
+        <input id="input-month" type="month" aria-label="Mês" class="btn" />
+        <button id="btn-next" type="button" class="btn" aria-label="Próximo mês">→</button>
+      </div>
+    </div>
+
+    <section id="summary" aria-label="Resumo do mês" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"></section>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <section class="card">
+        <h2 class="text-base font-semibold tracking-tight mb-3">Despesas por mês</h2>
+        <div id="history"></div>
+      </section>
+      <section id="comparison" aria-label="Comparativos" class="grid grid-cols-1 gap-4"></section>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <section class="card lg:col-span-5">
+        <h2 class="text-base font-semibold tracking-tight">Nova transação</h2>
+        <form id="transaction-form" class="mt-5 space-y-4">
+          <fieldset class="grid grid-cols-2 p-1 bg-zinc-100 rounded-xl border border-zinc-200 text-center text-xs font-medium">
+            <legend class="sr-only">Tipo</legend>
+            <label class="cursor-pointer">
+              <input type="radio" name="type" value="EXPENSE" checked class="peer sr-only" />
+              <span class="block py-2 rounded-lg text-zinc-500 peer-checked:bg-white peer-checked:text-zinc-950 peer-checked:shadow-sm peer-focus-visible:ring-2 ring-zinc-950">Despesa</span>
+            </label>
+            <label class="cursor-pointer">
+              <input type="radio" name="type" value="INCOME" class="peer sr-only" />
+              <span class="block py-2 rounded-lg text-zinc-500 peer-checked:bg-white peer-checked:text-zinc-950 peer-checked:shadow-sm peer-focus-visible:ring-2 ring-zinc-950">Receita</span>
+            </label>
+          </fieldset>
+          <div>
+            <label for="input-category" class="field-label">Categoria</label>
+            <input id="input-category" list="category-suggestions" placeholder="Ex.: Mercado, Salário, Moradia" required class="field" />
+            <datalist id="category-suggestions">
+              <option value="Salário"></option>
+              <option value="Freelance"></option>
+              <option value="Moradia"></option>
+              <option value="Mercado"></option>
+              <option value="Transporte"></option>
+              <option value="Lazer"></option>
+              <option value="Assinaturas"></option>
+            </datalist>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="input-amount" class="field-label">Valor total (R$)</label>
+              <input id="input-amount" inputmode="decimal" placeholder="100,00" required class="field" />
+            </div>
+            <div>
+              <label for="input-installments" class="field-label">Parcelas</label>
+              <input id="input-installments" type="number" min="1" max="48" value="1" required class="field" />
+            </div>
+          </div>
+          <div>
+            <label for="input-date" class="field-label">Data (1ª parcela)</label>
+            <input id="input-date" type="date" required class="field" />
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-zinc-950 text-white text-sm font-medium hover:bg-zinc-800 transition">Adicionar transação</button>
+        </form>
+      </section>
+
+      <section class="card lg:col-span-7">
+        <h2 class="text-base font-semibold tracking-tight">Despesas por categoria</h2>
+        <p class="text-xs text-zinc-500 mt-0.5">A barra mostra o peso da categoria no total de despesas do mês.</p>
+        <div id="category-list" class="mt-5 space-y-6"></div>
+      </section>
+    </div>
+
+    <section class="bg-white rounded-2xl border border-zinc-200 overflow-hidden">
+      <div class="px-6 py-5 border-b border-zinc-200 flex items-center justify-between">
+        <h2 class="text-base font-semibold tracking-tight">Lançamentos do mês</h2>
+        <span id="transaction-count" class="text-xs text-zinc-500"></span>
+      </div>
+      <div id="transaction-list" class="divide-y divide-zinc-100"></div>
+    </section>
+
+  </main>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

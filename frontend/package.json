@@ -1,0 +1,14 @@
+{
+  "name": "hexledger-sandbox",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "api": "cd ../backend/src && python3 -m adapters.http_api",
+    "dev": "vite",
+    "check": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

@@ -1,0 +1,76 @@
+import json
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
+from threading import Thread
+
+import pytest
+
+from adapters.http_api import Handler
+
+
+@pytest.fixture(scope="module")
+def post():
+    Handler.log_message = lambda *args: None
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    Thread(target=server.serve_forever, daemon=True).start()
+
+    def send(path, body):
+        connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+        connection.request("POST", path, json.dumps(body))
+        response = connection.getresponse()
+        return response.status, json.loads(response.read())
+
+    yield send
+    server.shutdown()
+    server.server_close()
+
+
+PURCHASE = {
+    "total_cents": 10_000,
+    "count": 3,
+    "type": "EXPENSE",
+    "category": "Lazer",
+    "purchase_date": "2026-01-31",
+}
+
+
+def test_installments_then_report(post):
+    status, transactions = post("/api/installments", PURCHASE)
+    assert status == 200
+    assert transactions[0] == {
+        "amount_cents": 3_334,
+        "type": "EXPENSE",
+        "category": "Lazer",
+        "date": "2026-01-31",
+    }
+
+    status, report = post(
+        "/api/report",
+        {"transactions": transactions, "limits": {"Lazer": 3_000}, "year": 2026, "month": 2},
+    )
+    assert status == 200
+    assert report["expenses_cents"] == 3_333
+    assert report["categories"][0]["status"] == "ESTOURADO"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"total_cents": 2},
+        {"total_cents": 10.5},
+        {"count": 0},
+        {"count": True},
+        {"type": "OUTRO"},
+        {"category": " "},
+        {"purchase_date": "31/01/2026"},
+    ],
+)
+def test_invalid_input_returns_400(post, change):
+    status, body = post("/api/installments", {**PURCHASE, **change})
+    assert status == 400
+    assert body["error"]
+
+
+def test_missing_field_and_unknown_route(post):
+    assert post("/api/installments", {})[0] == 400
+    assert post("/api/nada", {})[0] == 404
