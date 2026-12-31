@@ -16,8 +16,14 @@ export function formatBRL(cents: number): string {
   return `${cents < 0 ? '-' : ''}R$ ${reais},${String(abs % 100).padStart(2, '0')}`;
 }
 
-export function formatPercent(percent: number): string {
-  return `${percent.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+/** Duas casas, para 79,96% não aparecer como 80%. Zero nunca leva sinal. */
+export function formatPercent(percent: number, showPlus = false): string {
+  const text = percent.toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+    signDisplay: showPlus ? 'exceptZero' : 'negative',
+  });
+  return `${text}%`;
 }
 
 export function formatMonth(year: number, month: number, style: 'long' | 'short'): string {

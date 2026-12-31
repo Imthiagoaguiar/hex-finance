@@ -31,12 +31,18 @@ class Transaction:
     is_fixed: bool = False  # Despesa fixa (aluguel) ou variável (mercado)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.amount_cents, int):
-            raise TypeError("amount_cents deve ser um inteiro (centavos)")
+        _check_integer(self.amount_cents, "amount_cents")
+        if not isinstance(self.type, TransactionType):
+            raise TypeError("type deve ser um TransactionType")
         if self.amount_cents <= 0:
             raise ValueError("amount_cents deve ser maior que zero")
         if self.is_fixed and self.type is not TransactionType.EXPENSE:
             raise ValueError("só despesas podem ser fixas")
+
+
+def _check_integer(value: int, name: str) -> None:
+    if type(value) is not int:  # isinstance aceitaria True e False
+        raise TypeError(f"{name} deve ser um número inteiro")
 
 
 class BudgetStatus(Enum):
@@ -143,6 +149,7 @@ def _check_limit(limit_cents: int) -> None:
 
 def split_installments(total_cents: int, count: int) -> List[int]:
     """Divide o total sem perder centavos; o resto vai na primeira parcela."""
+    _check_integer(total_cents, "total_cents")
     _check_installment_count(count)
     if total_cents < count:
         raise ValueError("o valor total deve ter ao menos 1 centavo por parcela")
@@ -164,6 +171,7 @@ def add_months(start: date, months: int) -> date:
 
 
 def _check_installment_count(count: int) -> None:
+    _check_integer(count, "count")
     if count <= 0:
         raise ValueError("o número de parcelas deve ser maior que zero")
 

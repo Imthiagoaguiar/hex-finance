@@ -23,9 +23,16 @@ def test_transaction_rejects_non_positive_amount(cents):
         expense(cents)
 
 
-def test_transaction_rejects_float_amount():
+@pytest.mark.parametrize("cents", [10.5, 10.0, True, "10"])
+def test_transaction_rejects_non_integer_amount(cents):
     with pytest.raises(TypeError):
-        expense(10.5)
+        expense(cents)
+
+
+@pytest.mark.parametrize("type", ["EXPENSE", "expense", None])
+def test_transaction_rejects_type_outside_the_enum(type):
+    with pytest.raises(TypeError):
+        Transaction(100, type, "Mercado", date(2026, 1, 1))
 
 
 def test_only_expenses_can_be_fixed():
@@ -147,6 +154,12 @@ def test_split_installments_keeps_every_cent(total, count, expected):
 @pytest.mark.parametrize("total, count", [(1000, 0), (1000, -1), (2, 3), (0, 1)])
 def test_split_installments_rejects_invalid_input(total, count):
     with pytest.raises(ValueError):
+        calc.split_installments(total, count)
+
+
+@pytest.mark.parametrize("total, count", [(100.5, 3), (100.0, 3), (1000, 2.0), (1000, True)])
+def test_split_installments_rejects_non_integers(total, count):
+    with pytest.raises(TypeError):
         calc.split_installments(total, count)
 
 

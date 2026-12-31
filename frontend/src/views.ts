@@ -53,7 +53,7 @@ function changeTile(comparison: MonthlyReport['comparison']): string {
   if (change === null) return tile(label, '—', `Sem base anterior (${period})`);
   return tile(
     label,
-    `${change > 0 ? '+' : ''}${formatPercent(change)}`,
+    formatPercent(change, true),
     `(${current} − ${previous}) ÷ ${previous} × 100<br>${period}`,
   );
 }
