@@ -55,7 +55,6 @@ class MonthlyReport:
     projection: Optional[Projection]
     history: List[MonthTotal]
     categories: List[CategoryReport]
-    recurring_dates: List[Optional[date]]  # uma por despesa fixa; None se não ocorre no mês
 
 
 def build_monthly_report(
@@ -87,15 +86,7 @@ def build_monthly_report(
         projection=_projection(in_month, year, month, today),
         history=history,
         categories=_categories(in_month, expenses, limits_cents),
-        recurring_dates=[_date_in_month(r, year, month) for r in recurring],
     )
-
-
-def _date_in_month(
-    expense: RecurringExpense, year: int, month: int
-) -> Optional[date]:
-    occurrence = calc.occurrence_in_month(expense, year, month)
-    return occurrence.date if occurrence else None
 
 
 def _expenses_in(transactions: Sequence[Transaction], month: date) -> int:

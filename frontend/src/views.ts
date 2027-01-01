@@ -1,11 +1,5 @@
-import type { BudgetStatus, CategoryReport, MonthlyReport, MonthTotal, Transaction } from './api';
+import type { BudgetStatus, CategoryReport, MonthlyReport, MonthTotal, Row } from './api';
 import { escapeHtml, formatBRL, formatMonth, formatPercent } from './format';
-
-export interface Row extends Transaction {
-  id: number;
-  installment: string | null; // "1/3"
-  recurring: 'active' | 'ended' | null; // null: lançamento avulso ou parcela
-}
 
 const STATUS: Record<BudgetStatus, { icon: string; label: string; color: string; ink: string }> = {
   OK: { icon: '✓', label: 'OK', color: '#0aac23', ink: '#ffffff' },

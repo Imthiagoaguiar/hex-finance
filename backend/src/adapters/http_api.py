@@ -1,96 +1,107 @@
-"""API HTTP local para a página de testes. Não guarda nada: recebe os dados e calcula.
+"""API HTTP local para a página de testes. Os dados ficam em backend/data/ledger.db.
 
 Rodar a partir de backend/src:  python3 -m adapters.http_api
 """
 
 import json
+import re
 from dataclasses import asdict
 from datetime import date
 from enum import Enum
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Callable, Dict
+from pathlib import Path
+from typing import Any, Dict, Tuple
 
-from application.installments import plan_installments
-from application.monthly_report import build_monthly_report
-from domain.services.math import RecurringExpense, Transaction, TransactionType
+from adapters.sqlite_ledger import SqliteLedgerRepository
+from application.ledger import Ledger
+from application.ports import NotFound
+from domain.services.math import RecurringExpense, TransactionType
 
 HOST = "127.0.0.1"
 PORT = 8123
+DATABASE = Path(__file__).resolve().parents[2] / "data" / "ledger.db"
+
+Body = Dict[str, Any]
 
 
-def post_installments(body: Dict[str, Any]) -> Any:
-    transactions = plan_installments(
+def get_month(ledger: Ledger, body: Body, year: int, month: int) -> Any:
+    view = ledger.month(year, month)
+    rows = [
+        {
+            "id": row.id,
+            **asdict(row.transaction),
+            "installment": row.installment,
+            "recurring": row.recurring,
+        }
+        for row in view.rows
+    ]
+    return {"report": asdict(view.report), "rows": rows}
+
+
+def post_purchase(ledger: Ledger, body: Body) -> None:
+    ledger.register_purchase(
         total_cents=_integer(body, "total_cents"),
         count=_integer(body, "count"),
         type=TransactionType(body["type"]),
         category=_text(body, "category"),
         purchase_date=_date(body, "purchase_date"),
     )
-    return [asdict(t) for t in transactions]
 
 
-def post_report(body: Dict[str, Any]) -> Any:
-    transactions = [
-        Transaction(
-            amount_cents=_integer(item, "amount_cents"),
-            type=TransactionType(item["type"]),
-            category=_text(item, "category"),
-            date=_date(item, "date"),
-            is_fixed=_boolean(item, "is_fixed"),
-        )
-        for item in body["transactions"]
-    ]
-    recurring = [
+def delete_transaction(ledger: Ledger, body: Body, id: int) -> None:
+    ledger.remove_transaction(id)
+
+
+def post_recurring(ledger: Ledger, body: Body) -> None:
+    ledger.register_recurring(
         RecurringExpense(
-            amount_cents=_integer(item, "amount_cents"),
-            category=_text(item, "category"),
-            start_date=_date(item, "start_date"),
-            ends_before=None
-            if item["ends_before"] is None
-            else _date(item, "ends_before"),
+            amount_cents=_integer(body, "amount_cents"),
+            category=_text(body, "category"),
+            start_date=_date(body, "start_date"),
         )
-        for item in body["recurring"]
-    ]
-    limits = {category: _integer(body["limits"], category) for category in body["limits"]}
-    report = build_monthly_report(
-        transactions,
-        limits,
-        _integer(body, "year"),
-        _integer(body, "month"),
-        today=date.today(),
-        recurring=recurring,
     )
-    return asdict(report)
 
 
-ROUTES: Dict[str, Callable[[Dict[str, Any]], Any]] = {
-    "/api/installments": post_installments,
-    "/api/report": post_report,
-}
+def end_recurring(ledger: Ledger, body: Body, id: int) -> None:
+    ledger.end_recurring(id, _integer(body, "year"), _integer(body, "month"))
 
 
-def _integer(data: Dict[str, Any], key: str) -> int:
+def put_limit(ledger: Ledger, body: Body) -> None:
+    limit = None if body["limit_cents"] is None else _integer(body, "limit_cents")
+    ledger.set_limit(_text(body, "category"), limit)
+
+
+def delete_ledger(ledger: Ledger, body: Body) -> None:
+    ledger.clear()
+
+
+# Os números capturados na URL viram argumentos da função.
+ROUTES = [
+    ("GET", r"/api/months/(\d{4})-(\d{2})", get_month),
+    ("POST", r"/api/purchases", post_purchase),
+    ("DELETE", r"/api/transactions/(\d+)", delete_transaction),
+    ("POST", r"/api/recurring", post_recurring),
+    ("POST", r"/api/recurring/(\d+)/end", end_recurring),
+    ("PUT", r"/api/limits", put_limit),
+    ("DELETE", r"/api/ledger", delete_ledger),
+]
+
+
+def _integer(data: Body, key: str) -> int:
     value = data[key]
     if type(value) is not int:  # bool também é int em Python
         raise ValueError(f"{key} deve ser um número inteiro")
     return value
 
 
-def _boolean(data: Dict[str, Any], key: str) -> bool:
-    value = data[key]
-    if not isinstance(value, bool):
-        raise ValueError(f"{key} deve ser verdadeiro ou falso")
-    return value
-
-
-def _text(data: Dict[str, Any], key: str) -> str:
+def _text(data: Body, key: str) -> str:
     value = data[key]
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{key} deve ser um texto não vazio")
     return value.strip()
 
 
-def _date(data: Dict[str, Any], key: str) -> date:
+def _date(data: Body, key: str) -> date:
     try:
         return date.fromisoformat(data[key])
     except (TypeError, ValueError):
@@ -105,22 +116,54 @@ def _to_json(value: Any) -> Any:
     raise TypeError(f"tipo sem conversão para JSON: {type(value).__name__}")
 
 
+class LedgerServer(ThreadingHTTPServer):
+    def __init__(self, address: Tuple[str, int], ledger: Ledger) -> None:
+        super().__init__(address, Handler)
+        self.ledger = ledger
+
+
 class Handler(BaseHTTPRequestHandler):
-    def do_POST(self) -> None:
-        length = int(self.headers.get("Content-Length") or 0)
-        raw_body = self.rfile.read(length)
-        route = ROUTES.get(self.path)
-        if route is None:
+    server: LedgerServer
+
+    def do_GET(self) -> None:
+        self._handle()
+
+    do_POST = do_PUT = do_DELETE = do_GET
+
+    def _handle(self) -> None:
+        raw_body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if not self._is_local_request(has_body=bool(raw_body)):
+            self._send(403, {"error": "requisição recusada"})
+            return
+        for method, pattern, action in ROUTES:
+            match = re.fullmatch(pattern, self.path)
+            if match and method == self.command:
+                break
+        else:
             self._send(404, {"error": "rota não encontrada"})
             return
         try:
-            result = route(json.loads(raw_body))
+            body = json.loads(raw_body) if raw_body else {}
+            result = action(self.server.ledger, body, *map(int, match.groups()))
+        except NotFound as error:
+            self._send(404, {"error": str(error)})
         except KeyError as error:
             self._send(400, {"error": f"campo ausente: {error.args[0]}"})
-        except (ValueError, TypeError) as error:
+        except (ValueError, TypeError, OverflowError) as error:
             self._send(400, {"error": str(error)})
         else:
             self._send(200, result)
+
+    def _is_local_request(self, has_body: bool) -> bool:
+        """Impede que um site aberto no navegador leia ou altere os dados.
+
+        O Host bloqueia domínios apontados para 127.0.0.1. Exigir JSON faz o navegador
+        pedir uma permissão (CORS) que esta API nunca dá a outros sites.
+        """
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+        is_json = self.headers.get("Content-Type") == "application/json"
+        needs_json = has_body or self.command == "POST"
+        return host in ("127.0.0.1", "localhost") and (is_json or not needs_json)
 
     def _send(self, status: int, payload: Any) -> None:
         content = json.dumps(payload, default=_to_json, ensure_ascii=False).encode()
@@ -132,8 +175,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    server = LedgerServer((HOST, PORT), Ledger(SqliteLedgerRepository(DATABASE)))
     print(f"API de testes em http://{HOST}:{PORT} (Ctrl+C para parar)")
+    print(f"Dados em {DATABASE}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

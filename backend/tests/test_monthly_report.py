@@ -99,8 +99,7 @@ def test_recurring_expense_counts_in_every_month_without_being_launched_again():
     assert result.average_cents == 200_000
     # Vence no dia 25, mas já entra na projeção do dia 10.
     assert result.projection.projected_cents == 200_000 + 30_000
-    assert result.recurring_dates == [date(2026, 4, 25)]
-    assert report([], month=1, recurring=[rent]).recurring_dates == [None]
+    assert report([], month=1, recurring=[rent]).expenses_cents == 0
     assert report([], year=2027, month=1, recurring=[rent]).expenses_cents == 200_000
 
 
@@ -110,7 +109,6 @@ def test_rent_increase_by_ending_one_expense_and_starting_another():
     result = report([], recurring=[old, new])
     assert [m.expenses_cents for m in result.history] == [200_000] * 3 + [220_000]
     assert result.comparison.change_percent == 10.0
-    assert result.recurring_dates == [None, date(2026, 4, 5)]
 
 
 def test_current_month_is_compared_with_the_same_period():

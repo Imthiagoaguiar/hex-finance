@@ -1,14 +1,17 @@
-// Contrato com backend/src/adapters/http_api.py. Nenhuma conta é feita aqui.
+// Contrato com backend/src/adapters/http_api.py. As contas e os dados ficam no Python.
 
 export type TransactionType = 'INCOME' | 'EXPENSE';
 export type BudgetStatus = 'OK' | 'ALERTA' | 'ESTOURADO';
 
-export interface Transaction {
+export interface Row {
+  id: number;
   amount_cents: number;
   type: TransactionType;
   category: string;
   date: string; // AAAA-MM-DD
   is_fixed: boolean;
+  installment: string | null; // "1/3"
+  recurring: 'active' | 'ended' | null; // null: lançamento avulso ou parcela
 }
 
 export interface Purchase {
@@ -19,12 +22,10 @@ export interface Purchase {
   purchase_date: string;
 }
 
-/** Despesa fixa: repete todo mês a partir de start_date, até ends_before (se houver). */
 export interface RecurringExpense {
   amount_cents: number;
   category: string;
   start_date: string;
-  ends_before: string | null;
 }
 
 export interface CategoryReport {
@@ -69,27 +70,23 @@ export interface MonthlyReport {
   projection: Projection | null; // só no mês atual
   history: MonthTotal[];
   categories: CategoryReport[];
-  recurring_dates: (string | null)[]; // mesma ordem de ReportRequest.recurring
 }
 
-export interface ReportRequest {
-  transactions: Transaction[];
-  recurring: RecurringExpense[];
-  limits: Record<string, number>;
-  year: number;
-  month: number;
+export interface MonthView {
+  report: MonthlyReport;
+  rows: Row[];
 }
 
 const OFFLINE = 'Não consegui falar com o Python. Rode "npm run api" em outro terminal.';
 
-async function post<T>(path: string, body: unknown): Promise<T> {
+async function request<T = void>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
   let data: unknown;
   try {
     response = await fetch(path, {
-      method: 'POST',
+      method,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: body === undefined ? undefined : JSON.stringify(body),
     });
     data = await response.json();
   } catch {
@@ -101,8 +98,13 @@ async function post<T>(path: string, body: unknown): Promise<T> {
   return data as T;
 }
 
-export const planInstallments = (purchase: Purchase) =>
-  post<Transaction[]>('/api/installments', purchase);
-
-export const fetchReport = (request: ReportRequest) =>
-  post<MonthlyReport>('/api/report', request);
+/** `month` no formato AAAA-MM. */
+export const fetchMonth = (month: string) => request<MonthView>('GET', `/api/months/${month}`);
+export const addPurchase = (purchase: Purchase) => request('POST', '/api/purchases', purchase);
+export const removeTransaction = (id: number) => request('DELETE', `/api/transactions/${id}`);
+export const addRecurring = (expense: RecurringExpense) => request('POST', '/api/recurring', expense);
+export const endRecurring = (id: number, year: number, month: number) =>
+  request('POST', `/api/recurring/${id}/end`, { year, month });
+export const setLimit = (category: string, limit_cents: number | null) =>
+  request('PUT', '/api/limits', { category, limit_cents });
+export const clearLedger = () => request('DELETE', '/api/ledger');

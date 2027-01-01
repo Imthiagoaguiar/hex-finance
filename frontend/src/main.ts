@@ -1,23 +1,14 @@
-import { fetchReport, planInstallments, type Purchase, type RecurringExpense } from './api';
-import { formatMonth, parseBRLToCents, toIsoDate } from './format';
 import {
-  categoriesView,
-  comparisonView,
-  historyView,
-  rowsView,
-  summaryView,
-  type Row,
-} from './views';
-
-type Entry = Omit<Row, 'recurring'>;
-type Recurring = RecurringExpense & { id: number };
-
-interface State {
-  entries: Entry[];
-  recurring: Recurring[];
-  limits: Record<string, number>;
-  month: string; // AAAA-MM
-}
+  addPurchase,
+  addRecurring,
+  clearLedger,
+  endRecurring,
+  fetchMonth,
+  removeTransaction,
+  setLimit,
+} from './api';
+import { formatMonth, parseBRLToCents, toIsoDate } from './format';
+import { categoriesView, comparisonView, historyView, rowsView, summaryView } from './views';
 
 function byId<T extends HTMLElement = HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -34,12 +25,14 @@ const fixedInput = byId<HTMLInputElement>('input-fixed');
 const monthInput = byId<HTMLInputElement>('input-month');
 
 const currentMonth = () => toIsoDate(new Date()).slice(0, 7);
-const emptyState = (month: string): State => ({ entries: [], recurring: [], limits: {}, month });
 
-// Estado só em memória: recarregar a página limpa tudo.
-let state = emptyState(currentMonth());
-let nextId = 1;
+let selectedMonth = currentMonth(); // AAAA-MM
 let lastRender = 0;
+
+const splitMonth = (month: string): [number, number] => [
+  Number(month.slice(0, 4)),
+  Number(month.slice(5)),
+];
 
 function showError(error: unknown): void {
   byId('feedback-message').textContent = error instanceof Error ? error.message : String(error);
@@ -48,57 +41,14 @@ function showError(error: unknown): void {
 
 const hideError = () => byId('feedback-box').classList.add('hidden');
 
-async function toEntries(purchase: Purchase): Promise<Entry[]> {
-  const transactions = await planInstallments(purchase);
-  return transactions.map((t, i) => ({
-    ...t,
-    id: nextId++,
-    installment: transactions.length > 1 ? `${i + 1}/${transactions.length}` : null,
-  }));
-}
-
-/** Lançamentos do mês mais as despesas fixas, nas datas que o Python calculou. */
-function rowsOfMonth({ entries, recurring, month }: State, recurringDates: (string | null)[]): Row[] {
-  const rows: Row[] = entries
-    .filter((e) => e.date.startsWith(month))
-    .map((e) => ({ ...e, recurring: null }));
-  recurring.forEach(({ id, amount_cents, category, ends_before }, i) => {
-    const date = recurringDates[i];
-    if (!date) return;
-    rows.push({
-      id,
-      amount_cents,
-      category,
-      date,
-      type: 'EXPENSE',
-      is_fixed: true,
-      installment: null,
-      recurring: ends_before === null ? 'active' : 'ended',
-    });
-  });
-  return rows.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
-}
-
-async function render(next: State): Promise<void> {
+async function render(): Promise<void> {
   const current = ++lastRender;
-  const [year = 0, month = 0] = next.month.split('-').map(Number);
-  const report = await fetchReport({
-    transactions: next.entries.map(({ amount_cents, type, category, date, is_fixed }) => ({
-      amount_cents,
-      type,
-      category,
-      date,
-      is_fixed,
-    })),
-    recurring: next.recurring.map(({ id: _, ...expense }) => expense),
-    limits: next.limits,
-    year,
-    month,
-  });
+  const shown = selectedMonth;
+  const { report, rows } = await fetchMonth(shown);
   if (current !== lastRender) return; // uma atualização mais nova já começou
 
-  const rows = rowsOfMonth(next, report.recurring_dates);
-  monthInput.value = next.month;
+  const [year, month] = splitMonth(shown);
+  monthInput.value = shown;
   byId('month-title').textContent = formatMonth(year, month, 'long');
   byId('summary').innerHTML = summaryView(report);
   byId('comparison').innerHTML = comparisonView(report, new Date(year, month, 0).getDate());
@@ -108,17 +58,14 @@ async function render(next: State): Promise<void> {
   byId('transaction-count').textContent = `${rows.length} ${rows.length === 1 ? 'item' : 'itens'}`;
 }
 
-/** Aplica a mudança e atualiza a tela. Se o Python recusar, volta ao estado anterior. */
-async function update(change: () => Partial<State> | Promise<Partial<State>>): Promise<boolean> {
+/** Executa a ação, recarrega o mês e mostra o erro, se houver. */
+async function run(action: () => unknown): Promise<boolean> {
   hideError();
-  const previous = state;
   try {
-    const changed = await change();
-    state = { ...state, ...changed };
-    await render(state);
+    await action();
+    await render();
     return true;
   } catch (error) {
-    state = previous;
     showError(error);
     return false;
   }
@@ -139,34 +86,32 @@ function updateFixedField(): void {
       : '';
 }
 
-function shiftMonth(offset: number): Partial<State> {
-  const [year = 0, month = 0] = state.month.split('-').map(Number);
-  return { month: toIsoDate(new Date(year, month - 1 + offset, 1)).slice(0, 7) };
-}
-
-async function readForm(): Promise<Partial<State>> {
+async function saveForm(): Promise<void> {
   const type = selectedType();
   const cents = parseBRLToCents(amountInput.value);
   const count = Number(countInput.value);
   const category = categoryInput.value;
   const date = dateInput.value;
-  const month = date.slice(0, 7);
 
   if (type === 'EXPENSE' && fixedInput.checked && count === 1) {
-    const expense = { id: nextId++, amount_cents: cents, category, start_date: date, ends_before: null };
-    return { recurring: [...state.recurring, expense], month };
+    await addRecurring({ amount_cents: cents, category, start_date: date });
+  } else {
+    await addPurchase({ total_cents: cents, count, type, category, purchase_date: date });
   }
-  const added = await toEntries({ total_cents: cents, count, type, category, purchase_date: date });
-  return { entries: [...state.entries, ...added], month };
-}
-
-form.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  if (!(await update(readForm))) return;
+  // Já foi salvo: limpar aqui evita lançar duas vezes se só a atualização da tela falhar.
   categoryInput.value = '';
   amountInput.value = '';
   countInput.value = '1';
   updateFixedField();
+  selectedMonth = date.slice(0, 7);
+}
+
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = byId<HTMLButtonElement>('btn-submit');
+  button.disabled = true; // um clique duplo não pode salvar duas vezes
+  await run(saveForm);
+  button.disabled = false;
 });
 
 form.addEventListener('input', updateFixedField);
@@ -175,60 +120,69 @@ byId('transaction-list').addEventListener('click', (event) => {
   const button = (event.target as Element).closest<HTMLElement>('[data-remove], [data-stop]');
   if (!button) return;
   const { remove, stop } = button.dataset;
-  void update(() => {
-    if (remove) return { entries: state.entries.filter((e) => e.id !== Number(remove)) };
-    const endsBefore = `${state.month}-01`;
-    return {
-      recurring: state.recurring
-        .map((r) => (r.id === Number(stop) ? { ...r, ends_before: endsBefore } : r))
-        .filter((r) => r.ends_before === null || r.start_date < r.ends_before),
-    };
-  });
+  void run(() =>
+    remove ? removeTransaction(Number(remove)) : endRecurring(Number(stop), ...splitMonth(selectedMonth)),
+  );
 });
 
 byId('category-list').addEventListener('change', (event) => {
   const input = event.target as HTMLInputElement;
   const category = input.dataset.limit;
   if (category === undefined) return;
-  void update(() => {
-    const { [category]: _, ...limits } = state.limits;
-    if (input.value.trim() !== '') limits[category] = parseBRLToCents(input.value);
-    return { limits };
-  });
+  void run(() =>
+    setLimit(category, input.value.trim() === '' ? null : parseBRLToCents(input.value)),
+  );
 });
+
+function goTo(month: string): void {
+  selectedMonth = month;
+  void run(() => {});
+}
+
+function shiftMonth(offset: number): void {
+  const [year, month] = splitMonth(selectedMonth);
+  goTo(toIsoDate(new Date(year, month - 1 + offset, 1)).slice(0, 7));
+}
 
 monthInput.addEventListener('change', () => {
-  if (monthInput.value) void update(() => ({ month: monthInput.value }));
+  if (monthInput.value) goTo(monthInput.value);
 });
-byId('btn-previous').addEventListener('click', () => void update(() => shiftMonth(-1)));
-byId('btn-next').addEventListener('click', () => void update(() => shiftMonth(1)));
+byId('btn-previous').addEventListener('click', () => shiftMonth(-1));
+byId('btn-next').addEventListener('click', () => shiftMonth(1));
 byId('feedback-close').addEventListener('click', hideError);
-byId('btn-clear').addEventListener('click', () => void update(() => emptyState(state.month)));
+
+byId('btn-clear').addEventListener('click', () => {
+  if (confirm('Apagar todos os lançamentos, despesas fixas e limites salvos? Não dá para desfazer.')) {
+    void run(clearLedger);
+  }
+});
 
 byId('btn-demo').addEventListener('click', () => {
-  void update(async () => {
-    const now = new Date();
-    const day = (monthsAgo: number) =>
-      toIsoDate(new Date(now.getFullYear(), now.getMonth() - monthsAgo, 1));
-    const purchases: Purchase[] = [3, 2, 1, 0].flatMap((ago): Purchase[] => [
-      { total_cents: 650_000, count: 1, type: 'INCOME', category: 'Salário', purchase_date: day(ago) },
-      { total_cents: 98_550 - ago * 9_000, count: 1, type: 'EXPENSE', category: 'Mercado', purchase_date: day(ago) },
-    ]);
-    purchases.push(
-      { total_cents: 120_000, count: 12, type: 'EXPENSE', category: 'Eletrônicos', purchase_date: day(2) },
-      { total_cents: 10_000, count: 3, type: 'EXPENSE', category: 'Lazer', purchase_date: day(0) },
-    );
-    return {
-      entries: (await Promise.all(purchases.map(toEntries))).flat(),
-      recurring: [
-        { id: nextId++, amount_cents: 210_000, category: 'Moradia', start_date: day(3), ends_before: null },
-      ],
-      limits: { Moradia: 250_000, Mercado: 90_000, Lazer: 20_000 },
-      month: currentMonth(),
-    };
-  });
+  if (confirm('Isso apaga tudo o que está salvo e coloca dados de exemplo. Continuar?')) {
+    void run(loadDemo);
+  }
 });
+
+async function loadDemo(): Promise<void> {
+  const now = new Date();
+  const day = (monthsAgo: number) =>
+    toIsoDate(new Date(now.getFullYear(), now.getMonth() - monthsAgo, 1));
+
+  await clearLedger();
+  for (const ago of [3, 2, 1, 0]) {
+    const common = { count: 1, purchase_date: day(ago) };
+    await addPurchase({ ...common, total_cents: 650_000, type: 'INCOME', category: 'Salário' });
+    await addPurchase({ ...common, total_cents: 98_550 - ago * 9_000, type: 'EXPENSE', category: 'Mercado' });
+  }
+  await addPurchase({ total_cents: 120_000, count: 12, type: 'EXPENSE', category: 'Eletrônicos', purchase_date: day(2) });
+  await addPurchase({ total_cents: 10_000, count: 3, type: 'EXPENSE', category: 'Lazer', purchase_date: day(0) });
+  await addRecurring({ amount_cents: 210_000, category: 'Moradia', start_date: day(3) });
+  await setLimit('Moradia', 250_000);
+  await setLimit('Mercado', 90_000);
+  await setLimit('Lazer', 20_000);
+  selectedMonth = currentMonth();
+}
 
 dateInput.value = toIsoDate(new Date());
 updateFixedField();
-void update(() => ({}));
+void run(() => {});

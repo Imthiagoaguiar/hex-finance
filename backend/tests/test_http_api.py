@@ -1,22 +1,28 @@
 import json
+from datetime import date
 from http.client import HTTPConnection
-from http.server import ThreadingHTTPServer
 from threading import Thread
 
 import pytest
 
-from adapters.http_api import Handler
+from adapters.http_api import Handler, LedgerServer
+from adapters.sqlite_ledger import SqliteLedgerRepository
+from application.ledger import Ledger
 
 
-@pytest.fixture(scope="module")
-def post():
-    Handler.log_message = lambda *args: None
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    Thread(target=server.serve_forever, daemon=True).start()
+@pytest.fixture
+def call(tmp_path, monkeypatch):
+    monkeypatch.setattr(Handler, "log_message", lambda *args: None)
+    repository = SqliteLedgerRepository(tmp_path / "ledger.db")
+    server = LedgerServer(("127.0.0.1", 0), Ledger(repository, lambda: date(2026, 2, 10)))
+    Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
 
-    def send(path, body):
+    def send(method, path, body=None, headers=None):
         connection = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
-        connection.request("POST", path, json.dumps(body))
+        content = None if body is None else json.dumps(body)
+        connection.request(
+            method, path, content, headers or {"Content-Type": "application/json"}
+        )
         response = connection.getresponse()
         return response.status, json.loads(response.read())
 
@@ -32,84 +38,74 @@ PURCHASE = {
     "category": "Lazer",
     "purchase_date": "2026-01-31",
 }
+RENT = {"amount_cents": 210_000, "category": "Aluguel", "start_date": "2026-01-31"}
 
 
-RENT = {
-    "amount_cents": 210_000,
-    "category": "Aluguel",
-    "start_date": "2026-01-31",
-    "ends_before": None,
-}
+def test_register_query_and_remove(call):
+    assert call("POST", "/api/purchases", PURCHASE)[0] == 200
+    assert call("POST", "/api/recurring", RENT)[0] == 200
+    assert call("PUT", "/api/limits", {"category": "Lazer", "limit_cents": 3_000})[0] == 200
 
-
-def test_installments_then_report(post):
-    status, transactions = post("/api/installments", PURCHASE)
+    status, month = call("GET", "/api/months/2026-02")
     assert status == 200
-    assert transactions[0] == {
-        "amount_cents": 3_334,
+    assert month["report"]["expenses_cents"] == 3_333 + 210_000
+    assert month["report"]["categories"][1]["status"] == "ESTOURADO"
+    rent = next(row for row in month["rows"] if row["recurring"])
+    lazer = next(row for row in month["rows"] if not row["recurring"])
+    assert lazer == {
+        "id": lazer["id"],
+        "amount_cents": 3_333,
         "type": "EXPENSE",
         "category": "Lazer",
-        "date": "2026-01-31",
+        "date": "2026-02-28",
         "is_fixed": True,
+        "installment": "2/3",
+        "recurring": None,
     }
 
-    status, report = post(
-        "/api/report",
-        {
-            "transactions": transactions,
-            "recurring": [RENT],
-            "limits": {"Lazer": 3_000},
-            "year": 2026,
-            "month": 2,
-        },
-    )
-    assert status == 200
-    assert report["expenses_cents"] == 3_333 + 210_000
-    assert report["recurring_dates"] == ["2026-02-28"]
-    assert report["categories"][1]["status"] == "ESTOURADO"
+    assert call("DELETE", f"/api/transactions/{lazer['id']}")[0] == 200
+    end = {"year": 2026, "month": 2}
+    assert call("POST", f"/api/recurring/{rent['id']}/end", end)[0] == 200
+    assert call("GET", "/api/months/2026-02")[1]["rows"] == []
+    assert len(call("GET", "/api/months/2026-01")[1]["rows"]) == 2
+    assert call("DELETE", "/api/ledger")[0] == 200
+    assert call("GET", "/api/months/2026-01")[1]["rows"] == []
 
 
 @pytest.mark.parametrize(
-    "change",
+    "path, valid, change",
     [
-        {"total_cents": 2},
-        {"total_cents": 10.5},
-        {"count": 0},
-        {"count": True},
-        {"type": "OUTRO"},
-        {"category": " "},
-        {"purchase_date": "31/01/2026"},
+        ("/api/purchases", PURCHASE, {"total_cents": 2}),
+        ("/api/purchases", PURCHASE, {"total_cents": 10.5}),
+        ("/api/purchases", PURCHASE, {"total_cents": 2**70}),
+        ("/api/purchases", PURCHASE, {"count": 0}),
+        ("/api/purchases", PURCHASE, {"count": True}),
+        ("/api/purchases", PURCHASE, {"type": "OUTRO"}),
+        ("/api/purchases", PURCHASE, {"category": " "}),
+        ("/api/purchases", PURCHASE, {"purchase_date": "31/01/2026"}),
+        ("/api/recurring", RENT, {"amount_cents": 0}),
+        ("/api/recurring", RENT, {"amount_cents": 10.5}),
+        ("/api/recurring", RENT, {"category": ""}),
+        ("/api/recurring", RENT, {"start_date": None}),
     ],
 )
-def test_invalid_input_returns_400(post, change):
-    status, body = post("/api/installments", {**PURCHASE, **change})
-    assert status == 400
-    assert body["error"]
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"amount_cents": 0},
-        {"amount_cents": 10.5},
-        {"category": ""},
-        {"start_date": None},
-        {"ends_before": "nunca"},
-    ],
-)
-def test_invalid_recurring_expense_returns_400(post, change):
-    body = {
-        "transactions": [],
-        "recurring": [{**RENT, **change}],
-        "limits": {},
-        "year": 2026,
-        "month": 2,
-    }
-    status, response = post("/api/report", body)
+def test_invalid_input_returns_400_and_saves_nothing(call, path, valid, change):
+    status, response = call("POST", path, {**valid, **change})
     assert status == 400
     assert response["error"]
+    assert call("GET", "/api/months/2026-02")[1]["rows"] == []
 
 
-def test_missing_field_and_unknown_route(post):
-    assert post("/api/installments", {})[0] == 400
-    assert post("/api/nada", {})[0] == 404
+def test_other_errors(call):
+    assert call("POST", "/api/purchases", {})[0] == 400
+    assert call("GET", "/api/months/2026-13")[0] == 400
+    assert call("GET", "/api/nada")[0] == 404
+    assert call("DELETE", "/api/transactions/1")[0] == 404
+    assert call("POST", "/api/recurring/1/end", {"year": 2026, "month": 1})[0] == 404
+
+
+def test_requests_from_other_sites_are_refused(call):
+    plain = {"Content-Type": "text/plain"}
+    assert call("POST", "/api/purchases", PURCHASE, plain)[0] == 403
+    assert call("GET", "/api/months/2026-01", headers={"Host": "site.com"})[0] == 403
+    assert call("GET", "/api/months/2026-01")[1]["rows"] == []
