@@ -12,7 +12,7 @@ from typing import Any, Callable, Dict
 
 from application.installments import plan_installments
 from application.monthly_report import build_monthly_report
-from domain.services.math import Transaction, TransactionType
+from domain.services.math import RecurringExpense, Transaction, TransactionType
 
 HOST = "127.0.0.1"
 PORT = 8123
@@ -25,7 +25,6 @@ def post_installments(body: Dict[str, Any]) -> Any:
         type=TransactionType(body["type"]),
         category=_text(body, "category"),
         purchase_date=_date(body, "purchase_date"),
-        is_fixed=_boolean(body, "is_fixed"),
     )
     return [asdict(t) for t in transactions]
 
@@ -41,6 +40,17 @@ def post_report(body: Dict[str, Any]) -> Any:
         )
         for item in body["transactions"]
     ]
+    recurring = [
+        RecurringExpense(
+            amount_cents=_integer(item, "amount_cents"),
+            category=_text(item, "category"),
+            start_date=_date(item, "start_date"),
+            ends_before=None
+            if item["ends_before"] is None
+            else _date(item, "ends_before"),
+        )
+        for item in body["recurring"]
+    ]
     limits = {category: _integer(body["limits"], category) for category in body["limits"]}
     report = build_monthly_report(
         transactions,
@@ -48,6 +58,7 @@ def post_report(body: Dict[str, Any]) -> Any:
         _integer(body, "year"),
         _integer(body, "month"),
         today=date.today(),
+        recurring=recurring,
     )
     return asdict(report)
 

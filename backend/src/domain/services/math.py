@@ -45,6 +45,21 @@ def _check_integer(value: int, name: str) -> None:
         raise TypeError(f"{name} deve ser um número inteiro")
 
 
+@dataclass(frozen=True)
+class RecurringExpense:
+    """Despesa fixa que se repete todo mês a partir de `start_date`."""
+
+    amount_cents: int
+    category: str
+    start_date: date
+    ends_before: Optional[date] = None  # Não ocorre mais a partir desta data
+
+    def __post_init__(self) -> None:
+        _check_integer(self.amount_cents, "amount_cents")
+        if self.amount_cents <= 0:
+            raise ValueError("amount_cents deve ser maior que zero")
+
+
 class BudgetStatus(Enum):
     OK = "OK"
     ALERTA = "ALERTA"
@@ -174,6 +189,33 @@ def _check_installment_count(count: int) -> None:
     _check_integer(count, "count")
     if count <= 0:
         raise ValueError("o número de parcelas deve ser maior que zero")
+
+
+def occurrence_in_month(
+    expense: RecurringExpense, year: int, month: int
+) -> Optional[Transaction]:
+    """A despesa fixa no mês pedido; None antes do início ou depois de encerrada."""
+    start = expense.start_date
+    months = (year - start.year) * 12 + month - start.month
+    if months < 0:
+        return None
+    day = add_months(start, months)
+    if expense.ends_before is not None and day >= expense.ends_before:
+        return None
+    return Transaction(
+        expense.amount_cents, TransactionType.EXPENSE, expense.category, day, is_fixed=True
+    )
+
+
+def recurring_transactions(
+    expense: RecurringExpense, year: int, month: int
+) -> List[Transaction]:
+    """Todas as ocorrências, do início até o mês pedido (inclusive)."""
+    start = expense.start_date
+    months = (year - start.year) * 12 + month - start.month
+    dates = [add_months(start, i) for i in range(months + 1)]
+    occurrences = [occurrence_in_month(expense, d.year, d.month) for d in dates]
+    return [t for t in occurrences if t is not None]
 
 
 # --- 4. Comparativos e projeções ---

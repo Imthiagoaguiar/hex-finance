@@ -17,7 +17,14 @@ export interface Purchase {
   type: TransactionType;
   category: string;
   purchase_date: string;
-  is_fixed: boolean;
+}
+
+/** Despesa fixa: repete todo mês a partir de start_date, até ends_before (se houver). */
+export interface RecurringExpense {
+  amount_cents: number;
+  category: string;
+  start_date: string;
+  ends_before: string | null;
 }
 
 export interface CategoryReport {
@@ -62,10 +69,12 @@ export interface MonthlyReport {
   projection: Projection | null; // só no mês atual
   history: MonthTotal[];
   categories: CategoryReport[];
+  recurring_dates: (string | null)[]; // mesma ordem de ReportRequest.recurring
 }
 
 export interface ReportRequest {
   transactions: Transaction[];
+  recurring: RecurringExpense[];
   limits: Record<string, number>;
   year: number;
   month: number;

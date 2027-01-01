@@ -3,7 +3,12 @@ from datetime import date
 import pytest
 
 from domain.services import math as calc
-from domain.services.math import BudgetStatus, Transaction, TransactionType
+from domain.services.math import (
+    BudgetStatus,
+    RecurringExpense,
+    Transaction,
+    TransactionType,
+)
 
 
 def income(cents, day=date(2026, 1, 5)):
@@ -187,6 +192,38 @@ def test_installment_dates_cross_the_year():
 def test_installment_dates_reject_invalid_count():
     with pytest.raises(ValueError):
         calc.installment_dates(date(2026, 1, 1), 0)
+
+
+RENT = RecurringExpense(210_000, "Aluguel", date(2026, 1, 31))
+
+
+def test_recurring_expense_repeats_every_month():
+    occurrences = calc.recurring_transactions(RENT, 2026, 4)
+    assert [t.date for t in occurrences] == [
+        date(2026, 1, 31),
+        date(2026, 2, 28),
+        date(2026, 3, 31),
+        date(2026, 4, 30),
+    ]
+    assert all(t.is_fixed and t.amount_cents == 210_000 for t in occurrences)
+
+
+def test_recurring_expense_does_not_exist_before_it_starts():
+    assert calc.occurrence_in_month(RENT, 2025, 12) is None
+    assert calc.recurring_transactions(RENT, 2025, 12) == []
+
+
+def test_ended_recurring_expense_keeps_the_past():
+    ended = RecurringExpense(210_000, "Aluguel", date(2026, 1, 31), date(2026, 3, 1))
+    assert calc.occurrence_in_month(ended, 2026, 2).date == date(2026, 2, 28)
+    assert calc.occurrence_in_month(ended, 2026, 3) is None
+    assert len(calc.recurring_transactions(ended, 2027, 1)) == 2
+
+
+@pytest.mark.parametrize("cents, error", [(0, ValueError), (-1, ValueError), (10.5, TypeError)])
+def test_recurring_expense_rejects_invalid_amount(cents, error):
+    with pytest.raises(error):
+        RecurringExpense(cents, "Aluguel", date(2026, 1, 1))
 
 
 # --- 4. Comparativos e projeções ---

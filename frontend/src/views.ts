@@ -1,9 +1,10 @@
 import type { BudgetStatus, CategoryReport, MonthlyReport, MonthTotal, Transaction } from './api';
 import { escapeHtml, formatBRL, formatMonth, formatPercent } from './format';
 
-export interface Entry extends Transaction {
+export interface Row extends Transaction {
   id: number;
   installment: string | null; // "1/3"
+  recurring: 'active' | 'ended' | null; // null: lançamento avulso ou parcela
 }
 
 const STATUS: Record<BudgetStatus, { icon: string; label: string; color: string; ink: string }> = {
@@ -163,11 +164,27 @@ export function categoriesView(categories: CategoryReport[]): string {
     .join('');
 }
 
-export function entriesView(entries: Entry[]): string {
-  if (entries.length === 0) {
+function rowDetail(row: Row): string {
+  const date = row.date.split('-').reverse().join('/');
+  if (row.type === 'INCOME') return date;
+  if (row.recurring) return `${date} · Fixa · ${row.recurring === 'active' ? 'repete todo mês' : 'já encerrada'}`;
+  return `${date} · ${row.is_fixed ? 'Fixa' : 'Variável'}`;
+}
+
+function rowButton(row: Row): string {
+  const name = escapeHtml(row.category);
+  const style = 'rounded-lg text-zinc-500 hover:text-zinc-950 hover:bg-zinc-200';
+  return row.recurring
+    ? `<button type="button" data-stop="${row.id}" title="Deixa de repetir deste mês em diante. Os meses anteriores continuam."
+               aria-label="Encerrar ${name} a partir deste mês" class="w-16 py-2 text-xs ${style}">Encerrar</button>`
+    : `<button type="button" data-remove="${row.id}" aria-label="Remover ${name}" class="w-16 py-2 ${style}">✕</button>`;
+}
+
+export function rowsView(rows: Row[]): string {
+  if (rows.length === 0) {
     return empty('Nenhum lançamento neste mês. Adicione um acima ou use <strong>Dados demo</strong>.');
   }
-  return entries
+  return rows
     .map((e) => {
       const income = e.type === 'INCOME';
       const badge = income ? 'bg-zinc-950 text-white' : 'bg-zinc-100 text-zinc-700';
@@ -177,14 +194,13 @@ export function entriesView(entries: Entry[]): string {
           <div class="min-w-0 flex-1">
             <p class="text-sm font-medium truncate">${escapeHtml(e.category)}
               ${e.installment ? `<span class="text-[11px] font-mono text-zinc-500 ml-1">${e.installment}</span>` : ''}</p>
-            <p class="text-xs text-zinc-500">${e.date.split('-').reverse().join('/')}${income ? '' : e.is_fixed ? ' · Fixa' : ' · Variável'}</p>
+            <p class="text-xs text-zinc-500">${rowDetail(e)}</p>
           </div>
           <div class="text-right shrink-0">
             <p class="text-sm font-semibold tabular-nums">${income ? '+' : '−'} ${formatBRL(e.amount_cents)}</p>
             <p class="text-[11px] font-mono text-zinc-500">${e.amount_cents}¢</p>
           </div>
-          <button type="button" data-remove="${e.id}" aria-label="Remover ${escapeHtml(e.category)}"
-                  class="p-2 rounded-lg text-zinc-400 hover:text-zinc-950 hover:bg-zinc-200">✕</button>
+          ${rowButton(e)}
         </div>`;
     })
     .join('');

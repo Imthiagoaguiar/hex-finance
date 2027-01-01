@@ -31,7 +31,14 @@ PURCHASE = {
     "type": "EXPENSE",
     "category": "Lazer",
     "purchase_date": "2026-01-31",
-    "is_fixed": False,
+}
+
+
+RENT = {
+    "amount_cents": 210_000,
+    "category": "Aluguel",
+    "start_date": "2026-01-31",
+    "ends_before": None,
 }
 
 
@@ -48,11 +55,18 @@ def test_installments_then_report(post):
 
     status, report = post(
         "/api/report",
-        {"transactions": transactions, "limits": {"Lazer": 3_000}, "year": 2026, "month": 2},
+        {
+            "transactions": transactions,
+            "recurring": [RENT],
+            "limits": {"Lazer": 3_000},
+            "year": 2026,
+            "month": 2,
+        },
     )
     assert status == 200
-    assert report["expenses_cents"] == 3_333
-    assert report["categories"][0]["status"] == "ESTOURADO"
+    assert report["expenses_cents"] == 3_333 + 210_000
+    assert report["recurring_dates"] == ["2026-02-28"]
+    assert report["categories"][1]["status"] == "ESTOURADO"
 
 
 @pytest.mark.parametrize(
@@ -65,14 +79,35 @@ def test_installments_then_report(post):
         {"type": "OUTRO"},
         {"category": " "},
         {"purchase_date": "31/01/2026"},
-        {"is_fixed": "sim"},
-        {"is_fixed": True, "type": "INCOME"},
     ],
 )
 def test_invalid_input_returns_400(post, change):
     status, body = post("/api/installments", {**PURCHASE, **change})
     assert status == 400
     assert body["error"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"amount_cents": 0},
+        {"amount_cents": 10.5},
+        {"category": ""},
+        {"start_date": None},
+        {"ends_before": "nunca"},
+    ],
+)
+def test_invalid_recurring_expense_returns_400(post, change):
+    body = {
+        "transactions": [],
+        "recurring": [{**RENT, **change}],
+        "limits": {},
+        "year": 2026,
+        "month": 2,
+    }
+    status, response = post("/api/report", body)
+    assert status == 400
+    assert response["error"]
 
 
 def test_missing_field_and_unknown_route(post):

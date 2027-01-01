@@ -3,7 +3,7 @@ from datetime import date
 from typing import Dict, List, Optional, Sequence
 
 from domain.services import math as calc
-from domain.services.math import BudgetStatus, Transaction
+from domain.services.math import BudgetStatus, RecurringExpense, Transaction
 
 HISTORY_MONTHS = 6
 
@@ -55,6 +55,7 @@ class MonthlyReport:
     projection: Optional[Projection]
     history: List[MonthTotal]
     categories: List[CategoryReport]
+    recurring_dates: List[Optional[date]]  # uma por despesa fixa; None se não ocorre no mês
 
 
 def build_monthly_report(
@@ -63,7 +64,12 @@ def build_monthly_report(
     year: int,
     month: int,
     today: date,
+    recurring: Sequence[RecurringExpense] = (),
 ) -> MonthlyReport:
+    transactions = [
+        *transactions,
+        *(t for r in recurring for t in calc.recurring_transactions(r, year, month)),
+    ]
     in_month = calc.filter_by_month(transactions, year, month)
     income = calc.total_income(in_month)
     expenses = calc.total_expenses(in_month)
@@ -81,7 +87,15 @@ def build_monthly_report(
         projection=_projection(in_month, year, month, today),
         history=history,
         categories=_categories(in_month, expenses, limits_cents),
+        recurring_dates=[_date_in_month(r, year, month) for r in recurring],
     )
+
+
+def _date_in_month(
+    expense: RecurringExpense, year: int, month: int
+) -> Optional[date]:
+    occurrence = calc.occurrence_in_month(expense, year, month)
+    return occurrence.date if occurrence else None
 
 
 def _expenses_in(transactions: Sequence[Transaction], month: date) -> int:

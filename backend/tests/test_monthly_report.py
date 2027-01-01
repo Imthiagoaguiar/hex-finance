@@ -4,14 +4,21 @@ import pytest
 
 from application.installments import plan_installments
 from application.monthly_report import MonthTotal, build_monthly_report
-from domain.services.math import BudgetStatus, Transaction, TransactionType
+from domain.services.math import (
+    BudgetStatus,
+    RecurringExpense,
+    Transaction,
+    TransactionType,
+)
 
 EXPENSE, INCOME = TransactionType.EXPENSE, TransactionType.INCOME
 TODAY = date(2026, 4, 10)
 
 
-def report(transactions, limits=None, year=2026, month=4):
-    return build_monthly_report(transactions, limits or {}, year, month, TODAY)
+def report(transactions, limits=None, year=2026, month=4, recurring=()):
+    return build_monthly_report(
+        transactions, limits or {}, year, month, TODAY, recurring
+    )
 
 
 def test_installments_weigh_only_their_own_month():
@@ -81,6 +88,29 @@ def test_installments_are_fixed_expenses():
     single = plan_installments(30_000, 1, EXPENSE, "Lazer", date(2026, 4, 10))
     assert not single[0].is_fixed
     assert not plan_installments(30_000, 3, INCOME, "Freela", date(2026, 4, 10))[0].is_fixed
+
+
+def test_recurring_expense_counts_in_every_month_without_being_launched_again():
+    rent = RecurringExpense(200_000, "Aluguel", date(2026, 2, 25))
+    result = report([expense(10_000, date(2026, 4, 10))], recurring=[rent])
+    assert result.fixed_expenses_cents == 200_000
+    assert result.variable_expenses_cents == 10_000
+    assert [m.expenses_cents for m in result.history] == [200_000, 200_000, 210_000]
+    assert result.average_cents == 200_000
+    # Vence no dia 25, mas já entra na projeção do dia 10.
+    assert result.projection.projected_cents == 200_000 + 30_000
+    assert result.recurring_dates == [date(2026, 4, 25)]
+    assert report([], month=1, recurring=[rent]).recurring_dates == [None]
+    assert report([], year=2027, month=1, recurring=[rent]).expenses_cents == 200_000
+
+
+def test_rent_increase_by_ending_one_expense_and_starting_another():
+    old = RecurringExpense(200_000, "Aluguel", date(2026, 1, 5), date(2026, 4, 1))
+    new = RecurringExpense(220_000, "Aluguel", date(2026, 4, 5))
+    result = report([], recurring=[old, new])
+    assert [m.expenses_cents for m in result.history] == [200_000] * 3 + [220_000]
+    assert result.comparison.change_percent == 10.0
+    assert result.recurring_dates == [None, date(2026, 4, 5)]
 
 
 def test_current_month_is_compared_with_the_same_period():
