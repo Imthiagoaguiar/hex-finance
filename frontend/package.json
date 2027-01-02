@@ -1,14 +1,20 @@
 {
-  "name": "hexledger-sandbox",
+  "name": "hexledger",
   "private": true,
   "type": "module",
   "scripts": {
-    "api": "cd ../backend/src && python3 -m adapters.http_api",
-    "dev": "vite",
+    "dev": "vite --open",
+    "demo": "vite --mode demo --open",
     "check": "tsc --noEmit"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^6.0.3",
+    "@fontsource-variable/jetbrains-mono": "^6.0.3",
+    "lucide": "^1.98.0"
   }
 }

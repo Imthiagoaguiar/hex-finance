@@ -77,7 +77,12 @@ export interface MonthView {
   rows: Row[];
 }
 
-const OFFLINE = 'Não consegui falar com o Python. Rode "npm run api" em outro terminal.';
+export interface Installment {
+  amount_cents: number;
+  date: string;
+}
+
+const OFFLINE = 'Não consegui falar com o Python. Reinicie o "npm run dev".';
 
 async function request<T = void>(method: string, path: string, body?: unknown): Promise<T> {
   let response: Response;
@@ -100,6 +105,10 @@ async function request<T = void>(method: string, path: string, body?: unknown): 
 
 /** `month` no formato AAAA-MM. */
 export const fetchMonth = (month: string) => request<MonthView>('GET', `/api/months/${month}`);
+/** O dia de hoje vem do Python, para a tela e as contas usarem a mesma data. */
+export const fetchStatus = () => request<{ today: string }>('GET', '/api/status');
+export const previewPurchase = (purchase: Purchase) =>
+  request<Installment[]>('POST', '/api/purchases/preview', purchase);
 export const addPurchase = (purchase: Purchase) => request('POST', '/api/purchases', purchase);
 export const removeTransaction = (id: number) => request('DELETE', `/api/transactions/${id}`);
 export const addRecurring = (expense: RecurringExpense) => request('POST', '/api/recurring', expense);

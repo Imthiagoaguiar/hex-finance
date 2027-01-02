@@ -96,6 +96,15 @@ def test_invalid_input_returns_400_and_saves_nothing(call, path, valid, change):
     assert call("GET", "/api/months/2026-02")[1]["rows"] == []
 
 
+def test_status_and_preview_do_not_save(call):
+    assert call("GET", "/api/status") == (200, {"today": "2026-02-10"})
+    status, installments = call("POST", "/api/purchases/preview", PURCHASE)
+    assert status == 200
+    assert [i["amount_cents"] for i in installments] == [3_334, 3_333, 3_333]
+    assert installments[1]["date"] == "2026-02-28"
+    assert call("GET", "/api/months/2026-02")[1]["rows"] == []
+
+
 def test_other_errors(call):
     assert call("POST", "/api/purchases", {})[0] == 400
     assert call("GET", "/api/months/2026-13")[0] == 400

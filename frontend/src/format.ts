@@ -13,7 +13,7 @@ export function parseBRLToCents(raw: string): number {
 export function formatBRL(cents: number): string {
   const abs = Math.abs(cents);
   const reais = Math.floor(abs / 100).toLocaleString('pt-BR');
-  return `${cents < 0 ? '-' : ''}R$ ${reais},${String(abs % 100).padStart(2, '0')}`;
+  return `${cents < 0 ? '−' : ''}R$ ${reais},${String(abs % 100).padStart(2, '0')}`;
 }
 
 /** Duas casas, para 79,96% não aparecer como 80%. Zero nunca leva sinal. */
@@ -23,13 +23,28 @@ export function formatPercent(percent: number, showPlus = false): string {
     maximumFractionDigits: 2,
     signDisplay: showPlus ? 'exceptZero' : 'negative',
   });
-  return `${text}%`;
+  return `${text.replace('-', '−')}%`;
 }
 
-export function formatMonth(year: number, month: number, style: 'long' | 'short'): string {
+const MONTH_STYLES = {
+  long: { month: 'long', year: 'numeric' }, // janeiro de 2027
+  name: { month: 'long' }, // janeiro
+  short: { month: 'short' }, // jan
+} as const;
+
+export function formatMonth(year: number, month: number, style: keyof typeof MONTH_STYLES): string {
   return new Date(year, month - 1, 1)
-    .toLocaleDateString('pt-BR', style === 'long' ? { month: 'long', year: 'numeric' } : { month: 'short' })
+    .toLocaleDateString('pt-BR', MONTH_STYLES[style])
     .replace('.', '');
+}
+
+/** "2027-01-20" vira "qua, 20 de jan". */
+export function formatDay(isoDate: string): string {
+  return new Date(`${isoDate}T00:00`).toLocaleDateString('pt-BR', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  }).replaceAll('.', '');
 }
 
 export function toIsoDate(date: Date): string {

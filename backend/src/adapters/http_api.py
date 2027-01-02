@@ -1,8 +1,10 @@
-"""API HTTP local para a página de testes. Os dados ficam em backend/data/ledger.db.
+"""API HTTP local da página. Os dados ficam em backend/data/.
 
-Rodar a partir de backend/src:  python3 -m adapters.http_api
+O "npm run dev" e o "npm run demo" do frontend já iniciam esta API. Para rodar
+só ela, a partir de backend/src:  python3 -m adapters.http_api [--demo]
 """
 
+import argparse
 import json
 import re
 from dataclasses import asdict
@@ -12,14 +14,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, Tuple
 
+from adapters.demo import demo_ledger
 from adapters.sqlite_ledger import SqliteLedgerRepository
+from application.installments import plan_installments
 from application.ledger import Ledger
 from application.ports import NotFound
 from domain.services.math import RecurringExpense, TransactionType
 
 HOST = "127.0.0.1"
 PORT = 8123
-DATABASE = Path(__file__).resolve().parents[2] / "data" / "ledger.db"
+DEMO_PORT = 8124
+DATA = Path(__file__).resolve().parents[2] / "data"
 
 Body = Dict[str, Any]
 
@@ -38,14 +43,17 @@ def get_month(ledger: Ledger, body: Body, year: int, month: int) -> Any:
     return {"report": asdict(view.report), "rows": rows}
 
 
+def get_status(ledger: Ledger, body: Body) -> Any:
+    return {"today": ledger.today()}
+
+
 def post_purchase(ledger: Ledger, body: Body) -> None:
-    ledger.register_purchase(
-        total_cents=_integer(body, "total_cents"),
-        count=_integer(body, "count"),
-        type=TransactionType(body["type"]),
-        category=_text(body, "category"),
-        purchase_date=_date(body, "purchase_date"),
-    )
+    ledger.register_purchase(**_purchase(body))
+
+
+def preview_purchase(ledger: Ledger, body: Body) -> Any:
+    """Mostra como ficariam as parcelas, sem salvar."""
+    return [asdict(t) for t in plan_installments(**_purchase(body))]
 
 
 def delete_transaction(ledger: Ledger, body: Body, id: int) -> None:
@@ -77,14 +85,26 @@ def delete_ledger(ledger: Ledger, body: Body) -> None:
 
 # Os números capturados na URL viram argumentos da função.
 ROUTES = [
+    ("GET", r"/api/status", get_status),
     ("GET", r"/api/months/(\d{4})-(\d{2})", get_month),
     ("POST", r"/api/purchases", post_purchase),
+    ("POST", r"/api/purchases/preview", preview_purchase),
     ("DELETE", r"/api/transactions/(\d+)", delete_transaction),
     ("POST", r"/api/recurring", post_recurring),
     ("POST", r"/api/recurring/(\d+)/end", end_recurring),
     ("PUT", r"/api/limits", put_limit),
     ("DELETE", r"/api/ledger", delete_ledger),
 ]
+
+
+def _purchase(body: Body) -> Dict[str, Any]:
+    return {
+        "total_cents": _integer(body, "total_cents"),
+        "count": _integer(body, "count"),
+        "type": TransactionType(body["type"]),
+        "category": _text(body, "category"),
+        "purchase_date": _date(body, "purchase_date"),
+    }
 
 
 def _integer(data: Body, key: str) -> int:
@@ -165,6 +185,9 @@ class Handler(BaseHTTPRequestHandler):
         needs_json = has_body or self.command == "POST"
         return host in ("127.0.0.1", "localhost") and (is_json or not needs_json)
 
+    def log_request(self, *args: Any) -> None:
+        """Não polui o terminal com uma linha por requisição."""
+
     def _send(self, status: int, payload: Any) -> None:
         content = json.dumps(payload, default=_to_json, ensure_ascii=False).encode()
         self.send_response(status)
@@ -175,9 +198,17 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    server = LedgerServer((HOST, PORT), Ledger(SqliteLedgerRepository(DATABASE)))
-    print(f"API de testes em http://{HOST}:{PORT} (Ctrl+C para parar)")
-    print(f"Dados em {DATABASE}")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--demo", action="store_true", help="usa dados de exemplo")
+    if parser.parse_args().demo:
+        port = DEMO_PORT
+        ledger = demo_ledger(SqliteLedgerRepository(DATA / "demo.db"), date.today())
+    else:
+        port = PORT
+        ledger = Ledger(SqliteLedgerRepository(DATA / "ledger.db"))
+
+    server = LedgerServer((HOST, port), ledger)
+    print(f"API em http://{HOST}:{port}", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

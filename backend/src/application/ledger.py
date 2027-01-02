@@ -30,7 +30,7 @@ class Ledger:
         self, repository: LedgerRepository, today: Callable[[], date] = date.today
     ) -> None:
         self._repository = repository
-        self._today = today
+        self.today = today
 
     def register_purchase(
         self,
@@ -86,7 +86,7 @@ class Ledger:
             self._repository.limits(),
             year,
             month,
-            self._today(),
+            self.today(),
             [r.expense for r in recurring],
         )
         rows = [
