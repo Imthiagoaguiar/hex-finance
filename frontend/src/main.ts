@@ -10,12 +10,15 @@ import {
   fetchStatus,
   previewPurchase,
   removeTransaction,
+  resetDemo,
   setLimit,
   type Purchase,
   type TransactionType,
 } from './api';
+import { clearDataArea, setupDataArea } from './data';
 import { formatBRL, formatMonth, parseBRLToCents, toIsoDate } from './format';
 import { swap } from './motion';
+import { invert } from './theme';
 import {
   balanceView,
   categoriesView,
@@ -170,6 +173,40 @@ clearDialog.addEventListener('close', () => {
   clearDialog.returnValue = '';
 });
 
+// --- Tratamento de dados ---
+
+const dataSwitch = byId<HTMLInputElement>('switch-data');
+
+function showDataArea(shown: boolean): Promise<void> {
+  dataSwitch.checked = shown;
+  if (shown) {
+    const describe = (id: string, month: string, prefix = '') => {
+      const label = byId(id);
+      label.textContent = prefix + formatMonth(...splitMonth(month), 'long');
+      (label.parentElement as HTMLElement).dataset.month = month;
+    };
+    describe('export-month', selectedMonth);
+    describe('export-until', today.slice(0, 7), 'até ');
+  }
+  return invert(shown, dataSwitch, () => {
+    byId('dashboard').hidden = shown;
+    byId('data-area').hidden = !shown;
+    window.scrollTo({ top: 0 });
+  });
+}
+
+dataSwitch.addEventListener('change', () => void showDataArea(dataSwitch.checked));
+
+setupDataArea({
+  onError: (error) => toast(messageOf(error), true),
+  onImported: (month, count) => {
+    selectedMonth = month;
+    void showDataArea(false).then(() =>
+      run(() => {}, count === 1 ? '1 lançamento enviado' : `${count} lançamentos enviados`),
+    );
+  },
+});
+
 // --- Nova transação ---
 
 const selectedType = (): TransactionType =>
@@ -297,4 +334,18 @@ async function waitForApi(attempts = 20): Promise<string> {
 void run(async () => {
   today = await waitForApi();
   selectedMonth = today.slice(0, 7);
-}).then(() => document.body.classList.add('ready'));
+}).then(async () => {
+  document.body.classList.add('ready');
+  const demo = import.meta.env.MODE === 'demo';
+  byId('btn-sample').hidden = !demo; // o exemplo não deve se misturar aos dados de verdade
+  if (demo && new URLSearchParams(location.search).has('roteiro')) {
+    const { prepareTour } = await import('./tour');
+    prepareTour(() => {
+      formDialog.close();
+      clearDataArea();
+      if (dataSwitch.checked) void showDataArea(false);
+      selectedMonth = today.slice(0, 7);
+      return run(resetDemo);
+    });
+  }
+});

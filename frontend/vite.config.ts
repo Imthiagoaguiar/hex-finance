@@ -13,6 +13,9 @@ function pythonApi(args: string[]): Plugin {
         stdio: 'inherit',
       });
       api.on('error', () => server.config.logger.error('Não consegui iniciar o python3.'));
+      api.on('exit', (code) => {
+        if (code) process.exit(code); // sem a API a página não funciona
+      });
       server.httpServer?.once('close', () => api.kill());
       process.once('exit', () => api.kill());
     },

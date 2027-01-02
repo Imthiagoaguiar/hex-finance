@@ -82,6 +82,31 @@ export interface Installment {
   date: string;
 }
 
+export type CleanField = 'date' | 'description' | 'category' | 'type' | 'amount';
+
+export interface CleanRow {
+  line: number; // linha na planilha
+  date: string;
+  description: string;
+  category: string;
+  type: TransactionType;
+  amount_cents: number;
+  original: Partial<Record<CleanField, string>>;
+  changed: CleanField[];
+  warning: string | null;
+}
+
+export interface CleanResult {
+  rows: CleanRow[];
+  rejected: { line: number; reason: string; original: CleanRow['original'] }[];
+  fixes: Partial<Record<CleanField, number>>;
+}
+
+export interface CsvFile {
+  content: string;
+  count: number;
+}
+
 const OFFLINE = 'Não consegui falar com o Python. Reinicie o "npm run dev".';
 
 async function request<T = void>(method: string, path: string, body?: unknown): Promise<T> {
@@ -116,4 +141,13 @@ export const endRecurring = (id: number, year: number, month: number) =>
   request('POST', `/api/recurring/${id}/end`, { year, month });
 export const setLimit = (category: string, limit_cents: number | null) =>
   request('PUT', '/api/limits', { category, limit_cents });
+export const cleanSpreadsheet = (content_base64: string) =>
+  request<CleanResult>('POST', '/api/data/clean', { content_base64 });
+export const importRows = (rows: CleanRow[]) => request('POST', '/api/data/import', { rows });
+export const rowsToCsv = (rows: CleanRow[]) => request<CsvFile>('POST', '/api/data/csv', { rows });
+/** Exporta só o mês ou tudo até ele. `month` no formato AAAA-MM. */
+export const exportCsv = (scope: 'month' | 'until', month: string) =>
+  request<CsvFile>('GET', `/api/data/export/${scope}/${month}`);
+/** Só funciona no modo demonstração. */
+export const resetDemo = () => request('POST', '/api/demo/reset');
 export const clearLedger = () => request('DELETE', '/api/ledger');

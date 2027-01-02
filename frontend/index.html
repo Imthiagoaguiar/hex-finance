@@ -9,7 +9,7 @@
 <body>
   <header class="topbar"><div>
     <div class="brand">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l12 7v14l-12 7-12-7V9z" fill="currentColor"/><path d="M11 20v-5m5 5V11m5 9v-7" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2l12 7v14l-12 7-12-7V9z" fill="currentColor"/><path d="M11 20v-5m5 5V11m5 9v-7" stroke="var(--on-ink)" stroke-width="2.6" stroke-linecap="round"/></svg>
       <h1>HexLedger</h1>
     </div>
 
@@ -22,14 +22,18 @@
       <button id="btn-next" type="button" aria-label="Próximo mês">›</button>
       <button id="btn-today" type="button" class="today" hidden>Hoje</button>
     </nav>
+    <h2 class="data-title">Tratamento de dados</h2>
 
     <div class="actions">
       <button id="btn-math" type="button" class="secondary" aria-pressed="false">Ver contas</button>
       <button id="btn-new" type="button" class="primary">Nova transação</button>
+      <label class="switch" title="Área de tratamento de dados"><span>Dados</span>
+        <input id="switch-data" type="checkbox" role="switch" autocomplete="off" />
+      </label>
     </div>
   </div></header>
 
-  <main>
+  <main id="dashboard">
     <section id="balance" class="card dark" aria-label="Saldo do mês"></section>
     <section id="history" class="card" aria-label="Despesas por mês"></section>
     <div id="insights"></div>
@@ -41,6 +45,28 @@
       <header><h2>Lançamentos</h2><p id="transaction-count" class="legend"></p></header>
       <ul id="transactions"></ul>
     </section>
+  </main>
+
+  <main id="data-area" hidden>
+    <div id="data-start">
+      <section id="drop-card" class="card">
+        <svg class="sheet" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 4l24 14v28L32 60 8 46V18z"/><path d="M21 25h22v16H21zM21 33h22M32 25v16"/></svg>
+        <h2>Solte aqui uma planilha do Excel</h2>
+        <p class="legend">O HexLedger extrai os lançamentos, organiza as colunas e corrige datas, valores e categorias. Aceita .xlsx e .csv com as colunas Data e Valor. Nada sai do seu computador.</p>
+        <div class="drop-actions">
+          <button id="btn-file" type="button" class="primary">Escolher arquivo</button>
+          <button id="btn-sample" type="button" class="secondary" hidden>Testar com um exemplo</button>
+        </div>
+        <input id="input-file" type="file" accept=".xlsx,.xlsm,.csv,.tsv,.txt" hidden />
+      </section>
+      <section id="export-card" class="card">
+        <h2>Exportar para CSV</h2>
+        <p class="legend">Baixe os lançamentos do painel em um arquivo que abre direto no Excel.</p>
+        <button type="button" class="export" data-export="month"><strong>Mês selecionado</strong><span id="export-month"></span></button>
+        <button type="button" class="export" data-export="until"><strong>Histórico completo</strong><span id="export-until"></span></button>
+      </section>
+    </div>
+    <div id="data-result" hidden></div>
   </main>
 
   <footer>

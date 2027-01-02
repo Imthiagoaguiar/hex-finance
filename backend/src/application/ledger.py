@@ -1,6 +1,6 @@
 from dataclasses import dataclass, replace
 from datetime import date
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Sequence
 
 from application.installments import plan_installments
 from application.monthly_report import MonthlyReport, build_monthly_report
@@ -44,6 +44,10 @@ class Ledger:
         labels = [f"{i}/{count}" if count > 1 else None for i in range(1, count + 1)]
         self._repository.add_transactions(transactions, labels)
 
+    def register_imported(self, transactions: Sequence[Transaction]) -> None:
+        """Grava os lançamentos de uma planilha já tratada, todos ou nenhum."""
+        self._repository.add_transactions(transactions, [None] * len(transactions))
+
     def remove_transaction(self, id: int) -> None:
         self._repository.remove_transaction(id)
 
@@ -76,6 +80,19 @@ class Ledger:
 
     def clear(self) -> None:
         self._repository.clear()
+
+    def rows_until(self, year: int, month: int) -> List[Row]:
+        """Tudo o que foi lançado até o mês pedido, do mais antigo ao mais recente."""
+        rows = [
+            Row(s.id, s.transaction, s.installment, None)
+            for s in self._repository.transactions()
+            if (s.transaction.date.year, s.transaction.date.month) <= (year, month)
+        ]
+        for r in self._repository.recurring_expenses():
+            status = "active" if r.expense.ends_before is None else "ended"
+            for occurrence in calc.recurring_transactions(r.expense, year, month):
+                rows.append(Row(r.id, occurrence, None, status))
+        return sorted(rows, key=lambda row: row.transaction.date)
 
     def month(self, year: int, month: int) -> MonthView:
         stored = self._repository.transactions()

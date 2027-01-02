@@ -5,6 +5,7 @@ só ela, a partir de backend/src:  python3 -m adapters.http_api [--demo]
 """
 
 import argparse
+import base64
 import json
 import re
 from dataclasses import asdict
@@ -12,14 +13,16 @@ from datetime import date
 from enum import Enum
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, List, Tuple
 
-from adapters.demo import demo_ledger
+from adapters.demo import DemoLedger
+from adapters.spreadsheet_files import read_tables, write_csv
 from adapters.sqlite_ledger import SqliteLedgerRepository
 from application.installments import plan_installments
-from application.ledger import Ledger
+from application.ledger import Ledger, Row
 from application.ports import NotFound
-from domain.services.math import RecurringExpense, TransactionType
+from application.spreadsheet import clean_tables
+from domain.services.math import RecurringExpense, Transaction, TransactionType
 
 HOST = "127.0.0.1"
 PORT = 8123
@@ -83,6 +86,68 @@ def delete_ledger(ledger: Ledger, body: Body) -> None:
     ledger.clear()
 
 
+def clean_spreadsheet(ledger: Ledger, body: Body) -> Any:
+    tables = read_tables(base64.b64decode(_text(body, "content_base64"), validate=True))
+    today = ledger.today()
+    saved = ledger.rows_until(today.year, today.month)
+    return asdict(clean_tables(tables, [row.transaction for row in saved]))
+
+
+def rows_to_csv(ledger: Ledger, body: Body) -> Any:
+    rows = [
+        (
+            _date(row, "date"),
+            str(row.get("description", "")),
+            _text(row, "category"),
+            TransactionType(row["type"]),
+            _integer(row, "amount_cents"),
+        )
+        for row in body["rows"]
+    ]
+    return {"content": write_csv(rows), "count": len(rows)}
+
+
+def import_rows(ledger: Ledger, body: Body) -> None:
+    transactions = [
+        Transaction(
+            _integer(row, "amount_cents"),
+            TransactionType(row["type"]),
+            _text(row, "category"),
+            _date(row, "date"),
+        )
+        for row in body["rows"]
+    ]
+    ledger.register_imported(transactions)
+
+
+def export_month(ledger: Ledger, body: Body, year: int, month: int) -> Any:
+    return _export(list(reversed(ledger.month(year, month).rows)))
+
+
+def export_until(ledger: Ledger, body: Body, year: int, month: int) -> Any:
+    return _export(ledger.rows_until(year, month))
+
+
+def _export(rows: List[Row]) -> Any:
+    def description(row: Row) -> str:
+        if row.recurring:
+            return "Despesa fixa"
+        return f"Parcela {row.installment}" if row.installment else ""
+
+    lines = [
+        (t.date, description(row), t.category, t.type, t.amount_cents)
+        for row in rows
+        for t in [row.transaction]
+    ]
+    return {"content": write_csv(lines), "count": len(lines)}
+
+
+def reset_demo(ledger: Ledger, body: Body) -> None:
+    if not isinstance(ledger, DemoLedger):  # nunca apaga dados reais
+        raise NotFound("só existe no modo demonstração")
+    ledger.reset()
+
+
 # Os números capturados na URL viram argumentos da função.
 ROUTES = [
     ("GET", r"/api/status", get_status),
@@ -94,6 +159,12 @@ ROUTES = [
     ("POST", r"/api/recurring/(\d+)/end", end_recurring),
     ("PUT", r"/api/limits", put_limit),
     ("DELETE", r"/api/ledger", delete_ledger),
+    ("POST", r"/api/data/clean", clean_spreadsheet),
+    ("POST", r"/api/data/csv", rows_to_csv),
+    ("POST", r"/api/data/import", import_rows),
+    ("GET", r"/api/data/export/month/(\d{4})-(\d{2})", export_month),
+    ("GET", r"/api/data/export/until/(\d{4})-(\d{2})", export_until),
+    ("POST", r"/api/demo/reset", reset_demo),
 ]
 
 
@@ -202,12 +273,17 @@ def main() -> None:
     parser.add_argument("--demo", action="store_true", help="usa dados de exemplo")
     if parser.parse_args().demo:
         port = DEMO_PORT
-        ledger = demo_ledger(SqliteLedgerRepository(DATA / "demo.db"), date.today())
+        ledger: Ledger = DemoLedger(SqliteLedgerRepository(DATA / "demo.db"), date.today())
     else:
         port = PORT
         ledger = Ledger(SqliteLedgerRepository(DATA / "ledger.db"))
 
-    server = LedgerServer((HOST, port), ledger)
+    try:
+        server = LedgerServer((HOST, port), ledger)
+    except OSError:
+        raise SystemExit(
+            f"A porta {port} já está em uso. Feche o outro terminal do HexLedger (Ctrl+C)."
+        )
     print(f"API em http://{HOST}:{port}", flush=True)
     try:
         server.serve_forever()

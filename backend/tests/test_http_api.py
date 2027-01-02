@@ -1,3 +1,4 @@
+import base64
 import json
 from datetime import date
 from http.client import HTTPConnection
@@ -113,8 +114,53 @@ def test_other_errors(call):
     assert call("POST", "/api/recurring/1/end", {"year": 2026, "month": 1})[0] == 404
 
 
+def test_demo_reset_never_erases_real_data(call):
+    call("POST", "/api/purchases", PURCHASE)
+    assert call("POST", "/api/demo/reset")[0] == 404
+    assert len(call("GET", "/api/months/2026-02")[1]["rows"]) == 1
+
+
 def test_requests_from_other_sites_are_refused(call):
     plain = {"Content-Type": "text/plain"}
     assert call("POST", "/api/purchases", PURCHASE, plain)[0] == 403
     assert call("GET", "/api/months/2026-01", headers={"Host": "site.com"})[0] == 403
     assert call("GET", "/api/months/2026-01")[1]["rows"] == []
+
+
+def test_clean_import_and_export_a_spreadsheet(call):
+    def clean(text):
+        content = base64.b64encode(text.encode()).decode()
+        return call("POST", "/api/data/clean", {"content_base64": content})
+
+    call("POST", "/api/recurring", RENT)
+    status, result = clean(
+        "Data;Descrição;Categoria;Valor\n"
+        "3/2/26;CINEMA;lazer;-50\n28/02/2026;Aluguel;aluguel;-2.100,00\nhoje;Erro;;-1\n"
+    )
+    assert status == 200
+    [cinema, rent] = result["rows"]
+    assert (cinema["date"], cinema["category"], cinema["type"]) == ("2026-02-03", "Lazer", "EXPENSE")
+    assert rent["warning"] == "Já está no painel"
+    assert result["rejected"][0]["line"] == 4
+
+    csv = call("POST", "/api/data/csv", {"rows": [cinema]})[1]
+    assert csv["content"].endswith("03/02/2026;Cinema;Lazer;Despesa;-50,00\r\n")
+
+    assert call("POST", "/api/data/import", {"rows": [cinema]})[0] == 200
+    exported = call("GET", "/api/data/export/month/2026-02")[1]
+    assert exported["count"] == 2
+    assert all(row["warning"] == "Já está no painel" for row in clean(exported["content"])[1]["rows"])
+    assert call("GET", "/api/data/export/until/2026-02")[1]["count"] == 3  # aluguel de janeiro
+
+
+def test_import_saves_everything_or_nothing(call):
+    good = {"date": "2026-02-03", "category": "Lazer", "type": "EXPENSE", "amount_cents": 100}
+    for bad in ({"amount_cents": 0}, {"amount_cents": 1.5}, {"type": "X"}, {"date": "3/2/26"}, {"category": " "}):
+        assert call("POST", "/api/data/import", {"rows": [good, {**good, **bad}]})[0] == 400
+    assert call("GET", "/api/months/2026-02")[1]["rows"] == []
+
+
+def test_unreadable_file_is_a_friendly_error(call):
+    status, body = call("POST", "/api/data/clean", {"content_base64": base64.b64encode(b"nada").decode()})
+    assert status == 400
+    assert "Data e Valor" in body["error"]
