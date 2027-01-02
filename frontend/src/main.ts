@@ -10,12 +10,11 @@ import {
   fetchStatus,
   previewPurchase,
   removeTransaction,
-  resetDemo,
   setLimit,
   type Purchase,
   type TransactionType,
 } from './api';
-import { clearDataArea, setupDataArea } from './data';
+import { setupDataArea } from './data';
 import { formatBRL, formatMonth, parseBRLToCents, toIsoDate } from './format';
 import { swap } from './motion';
 import { invert } from './theme';
@@ -334,18 +333,8 @@ async function waitForApi(attempts = 20): Promise<string> {
 void run(async () => {
   today = await waitForApi();
   selectedMonth = today.slice(0, 7);
-}).then(async () => {
+}).then(() => {
   document.body.classList.add('ready');
-  const demo = import.meta.env.MODE === 'demo';
-  byId('btn-sample').hidden = !demo; // o exemplo não deve se misturar aos dados de verdade
-  if (demo && new URLSearchParams(location.search).has('roteiro')) {
-    const { prepareTour } = await import('./tour');
-    prepareTour(() => {
-      formDialog.close();
-      clearDataArea();
-      if (dataSwitch.checked) void showDataArea(false);
-      selectedMonth = today.slice(0, 7);
-      return run(resetDemo);
-    });
-  }
+  // O exemplo não deve se misturar aos dados de verdade.
+  byId('btn-sample').hidden = import.meta.env.MODE !== 'demo';
 });

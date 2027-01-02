@@ -107,7 +107,7 @@ footer button:hover { color: var(--critical); }
   transition: background 0.15s, transform 0.15s;
 }
 .primary { background: var(--ink); color: var(--on-ink); }
-.primary:is(:hover, .hovered) { background: var(--ink-hover); }
+.primary:hover { background: var(--ink-hover); }
 .secondary { background: var(--surface); }
 .secondary:hover { background: var(--track); }
 .secondary[aria-pressed='true'] { background: var(--accent); color: #fff; }
@@ -161,7 +161,7 @@ footer button:hover { color: var(--critical); }
 .columns { position: relative; display: flex; gap: 8px; margin-top: 20px; --plot: 176px; }
 .column { flex: 1; min-width: 0; padding: 0; text-align: center; border-radius: 12px; }
 .plot { position: relative; display: flex; align-items: flex-end; justify-content: center; height: var(--plot); border-radius: 12px 12px 0 0; border-bottom: 1px solid #c6cad2; transition: background 0.15s; }
-.column:is(:hover, :focus-visible, .hovered) .plot { background: var(--page); }
+.column:is(:hover, :focus-visible) .plot { background: var(--page); }
 .bar.vertical { width: 24px; height: calc(var(--size) * 1%); border-radius: 4px 4px 0 0; background: var(--accent-soft); }
 .column[aria-current] .bar { background: var(--accent); }
 .column .month { display: block; margin-top: 8px; font-size: 13px; color: var(--muted); }
@@ -170,7 +170,7 @@ footer button:hover { color: var(--critical); }
 .average { position: absolute; inset-inline: 0; top: calc(var(--plot) * (1 - var(--size) / 100)); border-top: 1.5px dashed var(--muted); pointer-events: none; }
 .tooltip { position: absolute; z-index: 2; top: 8px; left: 50%; translate: -50% 0; padding: 8px 12px; border-radius: 10px; background: var(--surface); box-shadow: 0 6px 24px rgb(11 13 18 / 0.16); font-size: 12px; color: var(--muted); white-space: nowrap; opacity: 0; transition: opacity 0.15s; pointer-events: none; }
 .tooltip strong { display: block; font-size: 14px; color: var(--ink); }
-.column:is(:hover, :focus-visible, .hovered) .tooltip { opacity: 1; }
+.column:is(:hover, :focus-visible) .tooltip { opacity: 1; }
 
 /* Indicadores */
 
@@ -275,7 +275,7 @@ dialog .amount-field input { width: auto; min-width: 104px; max-width: 320px; fi
 #suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 10px; background: var(--page); font-size: 13px; transition: background 0.15s; }
 .chip svg { width: 15px; height: 15px; }
-.chip:is(:hover, .hovered) { background: var(--track); }
+.chip:hover { background: var(--track); }
 .chip[aria-pressed='true'] { background: var(--ink); color: #fff; }
 
 #form-note, #form-error { padding: 10px 14px; border-radius: 12px; font-size: 14px; }
@@ -365,20 +365,6 @@ tr.off td:not(.pick, .warning) { opacity: 0.45; }
 .reason { color: var(--critical); }
 .reason::first-letter { text-transform: uppercase; }
 .source { margin-left: auto; color: var(--muted); font: 400 12.5px/1.7 'JetBrains Mono Variable', monospace; }
-
-/* Roteiro de gravação */
-
-#tour { view-transition-name: tour; position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; padding: 0; border: 0; background: none; overflow: hidden; cursor: none; }
-#tour .cursor { position: absolute; top: 0; left: 0; width: 30px; height: 30px; filter: drop-shadow(0 3px 5px rgb(11 13 18 / 0.35)); }
-#tour .ripple { position: absolute; width: 44px; height: 44px; margin: -22px; border-radius: 50%; background: var(--accent); opacity: 0; }
-#tour .caption { position: absolute; bottom: 32px; left: 50%; max-width: min(820px, calc(100vw - 48px)); padding: 14px 26px; border-radius: 18px; background: var(--ink); color: var(--on-ink); font-size: 20px; font-weight: 550; letter-spacing: -0.01em; text-align: center; text-wrap: balance; box-shadow: 0 12px 40px rgb(11 13 18 / 0.3); translate: -50% 0; opacity: 0; }
-#tour .ready-card { position: absolute; top: 50%; left: 50%; width: 440px; max-width: calc(100vw - 32px); padding: 28px; border-radius: 24px; background: var(--surface); color: var(--ink); text-align: center; box-shadow: 0 24px 80px rgb(11 13 18 / 0.35); translate: -50% -50%; }
-#tour .ready-card p { margin-top: 10px; color: var(--muted); }
-#tour kbd { padding: 2px 8px; border-radius: 7px; background: var(--page); color: var(--ink); font: 500 13px 'JetBrains Mono Variable', monospace; }
-body.touring #toast { bottom: 104px; }
-@media (min-width: 1100px) {
-  body:has(#form-dialog[open]) #tour .caption { bottom: auto; top: 50%; left: calc(50% + 254px); width: min(320px, calc(50vw - 278px)); text-align: left; translate: 0 -50%; }
-}
 
 /* Telas menores */
 

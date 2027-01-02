@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-from adapters.demo import DemoLedger
+from adapters.demo import demo_ledger
 from adapters.spreadsheet_files import read_tables, write_csv
 from adapters.sqlite_ledger import SqliteLedgerRepository
 from application.installments import plan_installments
@@ -142,12 +142,6 @@ def _export(rows: List[Row]) -> Any:
     return {"content": write_csv(lines), "count": len(lines)}
 
 
-def reset_demo(ledger: Ledger, body: Body) -> None:
-    if not isinstance(ledger, DemoLedger):  # nunca apaga dados reais
-        raise NotFound("só existe no modo demonstração")
-    ledger.reset()
-
-
 # Os números capturados na URL viram argumentos da função.
 ROUTES = [
     ("GET", r"/api/status", get_status),
@@ -164,7 +158,6 @@ ROUTES = [
     ("POST", r"/api/data/import", import_rows),
     ("GET", r"/api/data/export/month/(\d{4})-(\d{2})", export_month),
     ("GET", r"/api/data/export/until/(\d{4})-(\d{2})", export_until),
-    ("POST", r"/api/demo/reset", reset_demo),
 ]
 
 
@@ -273,7 +266,7 @@ def main() -> None:
     parser.add_argument("--demo", action="store_true", help="usa dados de exemplo")
     if parser.parse_args().demo:
         port = DEMO_PORT
-        ledger: Ledger = DemoLedger(SqliteLedgerRepository(DATA / "demo.db"), date.today())
+        ledger = demo_ledger(SqliteLedgerRepository(DATA / "demo.db"), date.today())
     else:
         port = PORT
         ledger = Ledger(SqliteLedgerRepository(DATA / "ledger.db"))

@@ -148,6 +148,4 @@ export const rowsToCsv = (rows: CleanRow[]) => request<CsvFile>('POST', '/api/da
 /** Exporta só o mês ou tudo até ele. `month` no formato AAAA-MM. */
 export const exportCsv = (scope: 'month' | 'until', month: string) =>
   request<CsvFile>('GET', `/api/data/export/${scope}/${month}`);
-/** Só funciona no modo demonstração. */
-export const resetDemo = () => request('POST', '/api/demo/reset');
 export const clearLedger = () => request('DELETE', '/api/ledger');

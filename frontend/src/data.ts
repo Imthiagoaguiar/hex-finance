@@ -87,7 +87,7 @@ export function setupDataArea(given: Options): void {
 }
 
 /** Volta para a escolha do arquivo. */
-export function clearDataArea(): void {
+function clearDataArea(): void {
   loaded = null;
   resultBox.hidden = true;
   resultBox.innerHTML = '';

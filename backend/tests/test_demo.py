@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from adapters.demo import DemoLedger
+from adapters.demo import demo_ledger
 from adapters.sqlite_ledger import SqliteLedgerRepository
 from domain.services.math import BudgetStatus, add_months
 
@@ -10,8 +10,8 @@ from domain.services.math import BudgetStatus, add_months
 @pytest.mark.parametrize("today", [date(2027, 1, 1), date(2028, 2, 29), date(2026, 8, 31)])
 def test_demo_shows_every_feature_on_any_day(tmp_path, today):
     repository = SqliteLedgerRepository(tmp_path / "demo.db")
-    DemoLedger(repository, today)
-    ledger = DemoLedger(repository, today)  # iniciar de novo não duplica
+    demo_ledger(repository, today)
+    ledger = demo_ledger(repository, today)  # iniciar de novo não duplica
     view = ledger.month(today.year, today.month)
 
     report = view.report
@@ -25,8 +25,3 @@ def test_demo_shows_every_feature_on_any_day(tmp_path, today):
     assert len(view.rows) == 17
     following = add_months(today.replace(day=1), 1)
     assert ledger.month(following.year, following.month).report.balance_cents > 0
-
-    ledger.remove_transaction(next(row.id for row in view.rows if not row.recurring))
-    ledger.set_limit("Mercado", 1)
-    ledger.reset()
-    assert ledger.month(today.year, today.month).report == report

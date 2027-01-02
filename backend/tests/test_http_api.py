@@ -114,12 +114,6 @@ def test_other_errors(call):
     assert call("POST", "/api/recurring/1/end", {"year": 2026, "month": 1})[0] == 404
 
 
-def test_demo_reset_never_erases_real_data(call):
-    call("POST", "/api/purchases", PURCHASE)
-    assert call("POST", "/api/demo/reset")[0] == 404
-    assert len(call("GET", "/api/months/2026-02")[1]["rows"]) == 1
-
-
 def test_requests_from_other_sites_are_refused(call):
     plain = {"Content-Type": "text/plain"}
     assert call("POST", "/api/purchases", PURCHASE, plain)[0] == 403

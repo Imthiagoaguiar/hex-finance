@@ -45,39 +45,34 @@ LIMITS = {
 }
 
 
-class DemoLedger(Ledger):
-    """Ledger com dados de exemplo, que pode voltar ao início a qualquer momento."""
+def demo_ledger(repository: LedgerRepository, today: date) -> Ledger:
+    demo_today = today.replace(day=DEMO_DAY)
+    first_month = add_months(today.replace(day=1), 1 - MONTHS)
+    ledger = Ledger(repository, today=lambda: demo_today)
+    ledger.clear()
 
-    def __init__(self, repository: LedgerRepository, today: date) -> None:
-        demo_today = today.replace(day=DEMO_DAY)
-        super().__init__(repository, today=lambda: demo_today)
-        self.reset()
+    for index in range(MONTHS + 1):  # o salário do mês que vem já está agendado
+        payday = add_months(first_month, index).replace(day=5)
+        ledger.register_purchase(680_000, 1, INCOME, "Salário", payday)
 
-    def reset(self) -> None:
-        self.clear()
-        first_month = add_months(self.today().replace(day=1), 1 - MONTHS)
+    for index in range(MONTHS):
+        month = add_months(first_month, index)
+        if FREELANCE[index]:
+            day = month.replace(day=12)
+            ledger.register_purchase(FREELANCE[index], 1, INCOME, "Freelance", day)
+        for category, day, amounts in VARIABLE:
+            if amounts[index]:
+                ledger.register_purchase(
+                    amounts[index], 1, EXPENSE, category, month.replace(day=day)
+                )
 
-        for index in range(MONTHS + 1):  # o salário do mês que vem já está agendado
-            payday = add_months(first_month, index).replace(day=5)
-            self.register_purchase(680_000, 1, INCOME, "Salário", payday)
+    for category, cents, day in FIXED:
+        ledger.register_recurring(
+            RecurringExpense(cents, category, first_month.replace(day=day))
+        )
+    for category, cents in LIMITS.items():
+        ledger.set_limit(category, cents)
 
-        for index in range(MONTHS):
-            month = add_months(first_month, index)
-            if FREELANCE[index]:
-                day = month.replace(day=12)
-                self.register_purchase(FREELANCE[index], 1, INCOME, "Freelance", day)
-            for category, day, amounts in VARIABLE:
-                if amounts[index]:
-                    self.register_purchase(
-                        amounts[index], 1, EXPENSE, category, month.replace(day=day)
-                    )
-
-        for category, cents, day in FIXED:
-            self.register_recurring(
-                RecurringExpense(cents, category, first_month.replace(day=day))
-            )
-        for category, cents in LIMITS.items():
-            self.set_limit(category, cents)
-
-        notebook = add_months(first_month, 2).replace(day=12)
-        self.register_purchase(239_900, 10, EXPENSE, "Eletrônicos", notebook)
+    notebook = add_months(first_month, 2).replace(day=12)
+    ledger.register_purchase(239_900, 10, EXPENSE, "Eletrônicos", notebook)
+    return ledger

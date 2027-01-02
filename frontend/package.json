@@ -5,7 +5,6 @@
   "scripts": {
     "dev": "vite --open",
     "demo": "vite --mode demo --open",
-    "video": "vite --mode demo --open \"/?roteiro\"",
     "check": "tsc --noEmit"
   },
   "devDependencies": {
